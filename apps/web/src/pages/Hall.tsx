@@ -218,7 +218,7 @@ export default function Hall() {
   const pad = key ? L.pads[key] : null
   const raiding = phase.t === 'raid'
   const atCounter = (k: CounterKey) => L.pads[k]
-  const robotAt = (k: CounterKey): V3 => v3.add(atCounter(k), [0, 0.45, -0.3])
+  const robotAt = (k: CounterKey): V3 => v3.add(atCounter(k), [0, 0.12, -0.3])
   /** 고정비: 창구 앞으로 나와 무릎 꿇는 자리 */
   const kneelAt = (k: CounterKey): V3 => v3.add(atCounter(k), [0, 0, 1.3])
   const billKey = phase.t === 'bill' || (phase.t === 'talk' && phase.out.kind === 'robbery' && isBill(phase.out.category)) ? phase.key : null

@@ -3,8 +3,9 @@ import { createPortal, useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { buildAndroid } from './android'
 
-/** CC0 로봇 모델 (RobotExpressive, Tomás Laulhé). public/models/LICENSE.md 참고. */
+/** CC0 로봇 뼈대·동작 (RobotExpressive, Tomás Laulhé). public/models/LICENSE.md 참고. 겉모습은 android.ts 의 흰 안드로이드 부품. */
 export const ROBOT_URL = '/models/robot.glb'
 useGLTF.preload(ROBOT_URL)
 
@@ -22,7 +23,6 @@ export interface Skin {
 export type Mood = 'none' | 'angry' | 'surprised' | 'sad'
 export type Mask = 'smile' | 'cry' | null
 
-const MOOD_KEY: Record<Exclude<Mood, 'none'>, string> = { angry: 'Angry', surprised: 'Surprised', sad: 'Sad' }
 
 function maskTexture(kind: 'smile' | 'cry') {
   const c = document.createElement('canvas')
@@ -85,19 +85,6 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
 
   const model = useMemo(() => {
     const obj = clone(scene)
-    const mats: Record<string, THREE.MeshStandardMaterial> = {}
-    let head: THREE.Mesh | null = null
-    obj.traverse((o) => {
-      const m = o as THREE.Mesh
-      if (!m.isMesh) return
-      m.castShadow = true
-      const src = m.material as THREE.MeshStandardMaterial
-      mats[src.name] ??= src.clone()
-      m.material = mats[src.name]
-      if (m.morphTargetDictionary && 'Angry' in m.morphTargetDictionary) head = m
-    })
-    // 모델 원본 키 4.77 (머리 꼭대기). 스킨 손 메시가 바운딩박스를 왜곡해 상수로 둔다.
-    const size = 4.77
     const bone = (n: string) => { let b: THREE.Object3D | undefined; obj.traverse((o) => { if (!b && o.type === 'Bone' && o.name === n) b = o }); return b }
     // 무릎 꿇기용 뼈들. 발(IK 목표)은 정강이 끝에 붙도록 원래 위치를 정강이 좌표로 기억해 둔다.
     obj.updateMatrixWorld(true)
@@ -106,23 +93,33 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
       return { upper, lower, foot, footInShin: lower.worldToLocal(foot.getWorldPosition(new THREE.Vector3())) }
     })
     const arms = (['L', 'R'] as const).map((sd) => ({ sd, upper: bone('UpperArm' + sd)!, lower: bone('LowerArm' + sd)! }))
-    return { obj, mats, head: head as THREE.Mesh | null, size, headBone: bone('Head'), chestBone: bone('Abdomen'), legs, arms }
-  }, [scene])
+    const android = buildAndroid(obj, armor)
+    return { obj, mats: android.mats, eyes: android.eyes, maskAt: android.maskAt, size: android.size, headBone: bone('Head'), chestBone: bone('Abdomen'), legs, arms }
+  }, [scene, armor])
   const scale = height / model.size
 
-  // 재질: 몸체·관절·발광부
+  // 재질: 흰 외피·보조 패널·관절·발광부
   useEffect(() => {
-    const { Main, Grey, Black } = model.mats
-    if (Main) { Main.color.set(skin.main); Main.metalness = skin.metal ?? 0.55; Main.roughness = 0.28; Main.emissive.set('#000') }
-    if (Grey) { Grey.color.set(skin.trim); Grey.metalness = 0.85; Grey.roughness = 0.22 }
-    if (Black) { Black.color.set(skin.dark); Black.emissive.set(skin.glow); Black.emissiveIntensity = (skin.glowIntensity ?? 1) * 0.28; Black.roughness = 0.35; Black.metalness = 0.6 }
+    const { Main, Grey, Black, Glow } = model.mats
+    Main.color.set(skin.main); Main.metalness = (skin.metal ?? 0.4) * 0.6; Main.roughness = 0.2; Main.emissive.set('#000')
+    Grey.color.set(skin.trim)
+    Black.color.set(skin.dark); Black.emissive.set(skin.glow); Black.emissiveIntensity = (skin.glowIntensity ?? 1) * 0.08
+    Glow.color.set(skin.glow)
   }, [model, skin])
 
-  // 표정 (모델에 들어 있는 morph target)
+  // 표정: 눈빛 색과 모양으로
   useEffect(() => {
-    const h = model.head
-    if (!h?.morphTargetDictionary || !h.morphTargetInfluences) return
-    for (const [m, key] of Object.entries(MOOD_KEY)) h.morphTargetInfluences[h.morphTargetDictionary[key]] = mood === m ? 1 : 0
+    const eye = model.mats.Eye
+    eye.color.set(mood === 'angry' ? '#ff3355' : mood === 'sad' ? '#6fb8ff' : mood === 'surprised' ? '#ffffff' : '#a8f4ff')
+    model.eyes.forEach((e, i) => {
+      const side = i === 0 ? -1 : 1
+      const base = e.userData.base ?? (e.userData.base = e.scale.clone())
+      e.scale.copy(base)
+      e.rotation.z = 0
+      if (mood === 'angry') { e.scale.y *= 0.55; e.rotation.z = side * 0.35 }
+      if (mood === 'sad') { e.scale.y *= 0.7; e.rotation.z = -side * 0.35 }
+      if (mood === 'surprised') e.scale.multiplyScalar(1.35)
+    })
   }, [model, mood])
 
   // 애니메이션
@@ -183,9 +180,11 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
     turn(headBone, [1, 0, 0], 0.38)
     for (const a of arms) {
       const inward = a.sd === 'L' ? -1 : 1
-      turn(a.upper, [1, 0, 0], -0.95)
-      turn(a.upper, [0, 0, 1], inward * 0.45)
-      turn(a.lower, [1, 0, 0], -1.55)
+      turn(a.upper, [1, 0, 0], -1.2)
+      turn(a.upper, [0, 0, 1], inward * 0.4)
+      turn(a.upper, [0, 1, 0], inward * 0.7)
+      turn(a.lower, [1, 0, 0], -1.05)
+      turn(a.lower, [0, 0, 1], -inward * 0.7)
     }
     let kneeY = Infinity
     for (const l of legs) {
@@ -219,38 +218,24 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
   const outer = useRef<THREE.Group>(null)
   return (
     <group ref={outer} position={position} rotation-y={rotationY} onClick={onClick}>
-      {tears && model.headBone && <Tears head={model.headBone} space={outer} />}
+      {tears && <Tears eyes={model.eyes} space={outer} />}
       <group ref={root} scale={scale}>
         <primitive object={model.obj} />
       </group>
-      {tex && model.headBone && createPortal(
-        // 머리 뼈에 붙여 애니메이션을 따라간다 (뼈 좌표계는 원본 단위 ×0.01)
-        <mesh position={[0.0034, 0.0064, 0.0168]} scale={0.02} renderOrder={2}>
+      {tex && model.maskAt && createPortal(
+        // 머리 뼈에 붙여 애니메이션을 따라간다
+        <mesh position={model.maskAt.position} quaternion={model.maskAt.quaternion} scale={model.maskAt.scale} renderOrder={2}>
           <planeGeometry />
           <meshBasicMaterial map={tex} transparent toneMapped={false} side={THREE.DoubleSide} />
         </mesh>,
-        model.headBone,
-      )}
-      {armor && model.chestBone && createPortal(
-        // 뼈 좌표계 단위는 원본 ×0.01. Abdomen 뼈 기준.
-        <group>
-          <mesh position={[0, 0.0055, 0.0072]} castShadow><boxGeometry args={[0.0128, 0.0098, 0.0016]} /><meshStandardMaterial color="#4a4466" metalness={0.9} roughness={0.3} /></mesh>
-          <mesh position={[0, 0.0055, 0.0081]}><boxGeometry args={[0.0085, 0.0007, 0.0002]} /><meshBasicMaterial color="#ff2d55" toneMapped={false} /></mesh>
-          {[-1, 1].map((sx) => (
-            <group key={sx} position={[sx * 0.0072, 0.0098, 0]} rotation-z={-sx * 0.35}>
-              <mesh castShadow><boxGeometry args={[0.0068, 0.0026, 0.0085]} /><meshStandardMaterial color="#4a4466" metalness={0.9} roughness={0.3} /></mesh>
-              <mesh position={[0, 0.0014, 0]}><boxGeometry args={[0.005, 0.0003, 0.0088]} /><meshBasicMaterial color="#ff2d55" toneMapped={false} /></mesh>
-            </group>
-          ))}
-        </group>,
-        model.chestBone,
+        model.maskAt.bone,
       )}
     </group>
   )
 }
 
 /** 두 눈에서 떨어지는 눈물방울 (로봇 바깥 그룹 좌표로 계산) */
-function Tears({ head, space }: { head: THREE.Object3D; space: React.RefObject<THREE.Group | null> }) {
+function Tears({ eyes, space }: { eyes: THREE.Object3D[]; space: React.RefObject<THREE.Group | null> }) {
   const N = 70
   const ref = useRef<THREE.InstancedMesh>(null)
   const drops = useMemo(() => Array.from({ length: N }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0 })), [])
@@ -266,13 +251,13 @@ function Tears({ head, space }: { head: THREE.Object3D; space: React.RefObject<T
     acc.current += dt
     while (acc.current > 0.045) {
       acc.current -= 0.045
-      for (const sd of [-1, 1]) {
+      for (const [i, e] of eyes.entries()) {
+        const sd = i === 0 ? -1 : 1
         const d = drops[next.current]
         next.current = (next.current + 1) % N
-        // 머리 뼈 좌표 (원본 단위 ×0.01): 눈 위치
-        head.localToWorld(eye.set(sd * 0.0042, 0.0068, 0.0166))
+        e.getWorldPosition(eye)
         g.worldToLocal(d.p.copy(eye))
-        d.v.set(sd * (0.25 + Math.random() * 0.35), 0.35 + Math.random() * 0.4, 0.35 + Math.random() * 0.3)
+        d.v.set(sd * (0.15 + Math.random() * 0.25), 0.2 + Math.random() * 0.3, 0.3 + Math.random() * 0.25)
         d.life = 0.9
       }
     }
@@ -282,7 +267,7 @@ function Tears({ head, space }: { head: THREE.Object3D; space: React.RefObject<T
         d.v.y -= 4.2 * dt
         d.p.addScaledVector(d.v, dt)
       }
-      const s = d.life > 0 ? 0.028 * Math.min(1, d.life * 3) : 0
+      const s = d.life > 0 ? 0.02 * Math.min(1, d.life * 3) : 0
       ref.current!.setMatrixAt(i, m.compose(d.p, q, sc.set(s, s * 1.5, s)))
     })
     ref.current.instanceMatrix.needsUpdate = true
