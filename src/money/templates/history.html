@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}가계부 · {{ owner_name }} 은행{% endblock %}
+{% block content %}
+<section class="ledger">
+  <div class="month-nav">
+    <a href="/history?month={{ month.prev() }}">◀</a>
+    <h1>{{ month.label }} 가계부</h1>
+    {% if not is_current %}<a href="/history?month={{ month.next() }}">▶</a>{% else %}<span class="disabled">▶</span>{% endif %}
+  </div>
+
+  <div class="summary">
+    <div class="stat"><span>입금</span><strong class="plus">{{ totals.deposited | won }}</strong></div>
+    <div class="stat"><span>털린 돈 (지출)</span><strong class="minus">{{ totals.robbed | won }}</strong></div>
+    <div class="stat"><span>남은 돈</span><strong class="{{ 'plus' if totals.net >= 0 else 'minus' }}">{{ totals.net | won }}</strong></div>
+  </div>
+
+  <div class="cats">
+    <div class="card">
+      <h2>어디서 털렸나 (분류별 지출)</h2>
+      {% if robbed_by_cat %}
+      <ul class="bars">
+        {% for cat, total in robbed_by_cat %}
+        <li>
+          <span class="cat">{{ cat }}</span>
+          <span class="bar"><span style="width: {{ (total / top * 100) | round(1) }}%"></span></span>
+          <span class="amt">{{ total | won }}</span>
+          <span class="pct">{{ (total / totals.robbed * 100) | round | int }}%</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">이번 달은 한 번도 안 털렸어요. 👏</p>{% endif %}
+    </div>
+    <div class="card">
+      <h2>들어온 돈 (분류별 입금)</h2>
+      {% if deposited_by_cat %}
+      <ul class="plain">
+        {% for cat, total in deposited_by_cat %}<li><span>{{ cat }}</span><b>{{ total | won }}</b></li>{% endfor %}
+      </ul>
+      {% else %}<p class="muted">입금 내역이 없어요.</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>전체 내역</h2>
+    {% if rows %}
+    <table class="entries">
+      <thead><tr><th>날짜</th><th>창구</th><th>구분</th><th>분류</th><th>항목</th><th class="num">금액</th><th></th></tr></thead>
+      <tbody>
+        {% for tx, counter in rows %}
+        <tr data-id="{{ tx.id }}">
+          <td>{{ tx.occurred_on.strftime('%m.%d') }}</td>
+          <td>{{ counter.name }}</td>
+          <td>{{ '💰 입금' if tx.kind == 'deposit' else '🔫 털림' }}</td>
+          <td>{{ tx.category }}</td>
+          <td class="item">{{ tx.item }}</td>
+          <td class="num {{ 'plus' if tx.kind == 'deposit' else 'minus' }}">{{ '+' if tx.kind == 'deposit' else '-' }}{{ tx.amount | won }}</td>
+          <td><button class="del ghost" type="button" title="삭제">🗑</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">이 달의 내역이 없어요.</p>{% endif %}
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".entries .del").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const row = btn.closest("tr");
+    if (!confirm("이 내역을 삭제할까요? 창구 잔액도 함께 바뀝니다.")) return;
+    const res = await fetch(`/api/transactions/${row.dataset.id}`, { method: "DELETE" });
+    if (res.ok) location.reload();
+    else alert("삭제하지 못했어요.");
+  });
+});
+</script>
+{% endblock %}

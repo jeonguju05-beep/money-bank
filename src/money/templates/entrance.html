@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="street">
+  <div class="sky" aria-hidden="true"><span class="sun"></span><div class="skyline"></div></div>
+  <div class="building">
+    <div class="roof"></div>
+    <form class="bank-sign" id="sign-form" autocomplete="off">
+      <input id="sign-name" name="name" maxlength="20" value="{{ owner_name }}" placeholder="이름" aria-label="내 이름" required
+        style="width: {{ [owner_name | length, 2] | max + 1 }}em">
+      <span>은행</span>
+      <button type="submit" id="sign-save" class="sign-save" {% if owner_name %}hidden{% endif %}>정하기</button>
+    </form>
+    <div class="facade">
+      <span class="pillar"></span><span class="pillar"></span>
+    <button class="door" id="door" type="button" {% if not owner_name %}disabled{% endif %} aria-label="은행 안으로 들어가기">
+      <span class="leaf left"></span><span class="leaf right"></span>
+      <span class="door-label">{% if owner_name %}들어가기{% else %}이름부터 정해주세요{% endif %}</span>
+    </button>
+      <span class="pillar"></span><span class="pillar"></span>
+    </div>
+    <div class="steps"></div>
+  </div>
+  <p class="tagline">숫자로 흘러가는 돈, 이제 <b>은행을 털어야만</b> 쓸 수 있습니다.</p>
+  <p class="error" id="sign-error"></p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+const form = document.getElementById("sign-form");
+const input = document.getElementById("sign-name");
+const save = document.getElementById("sign-save");
+const door = document.getElementById("door");
+let saved = input.value;
+
+input.addEventListener("input", () => {
+  input.style.width = `${Math.max(input.value.length, 2) + 1}em`;
+  save.hidden = input.value.trim() === saved;
+});
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await fetch("/api/owner", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: input.value }),
+  });
+  if (!res.ok) { document.getElementById("sign-error").textContent = "이름은 1~20자로 적어주세요."; return; }
+  const { owner_name } = await res.json();
+  saved = input.value = owner_name;
+  save.hidden = true;
+  document.getElementById("sign-error").textContent = "";
+  document.getElementById("owner-name").textContent = owner_name;
+  document.title = `${owner_name} 은행`;
+  door.disabled = false;
+  door.querySelector(".door-label").textContent = "들어가기";
+});
+
+door.addEventListener("click", () => {
+  if (door.disabled) return;
+  door.classList.add("open");
+  setTimeout(() => { location.href = "/hall"; }, 650);
+});
+</script>
+{% endblock %}
