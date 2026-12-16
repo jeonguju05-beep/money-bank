@@ -396,7 +396,7 @@ export default function Hall() {
     setTimeout(() => setFade(true), 2350)
     setTimeout(() => {
       const c = bank?.counters.find((x) => x.key === k)
-      navigate('/', { state: { escaped: { amount: out.amount, counter: c?.name ?? '', item: out.category, total: out.total_balance } } })
+      navigate('/', { state: { escaped: { amount: out.amount, counter: c?.name ?? '', item: out.category, total: out.total_balance, month: out.month_robbed } } })
     }, 3000)
   }
 
@@ -588,13 +588,13 @@ export default function Hall() {
             </div>
           </div>
         )}
-        {phase.t === 'escape' && <p className="hint escape-hint">경보 발령! 출구로 탈출 중…</p>}
+        {phase.t === 'escape' && <p className="hint escape-hint">털린 돈이 은행 밖으로 빠져나가고 있어요…</p>}
         {phase.t === 'bill' && <p className="hint bill-hint">{phase.payload.item || phase.payload.category} {won(phase.payload.amount)} · {phase.out ? '떠나보내는 중…' : '은행원봇이 매달리고 있어요…'}</p>}
         {phase.t === 'talk' && <DialogueBox lines={phase.out.lines} onDone={endTalk} />}
       </div>
 
       {phase.t === 'loot' && (
-        <div className="loot-banner"><span>탈취 완료</span><b className="num">{won(phase.out.amount)}</b></div>
+        <div className="loot-banner lost"><span>금고가 털렸어요</span><b className="num">−{won(phase.out.amount)}</b></div>
       )}
 
       {pfOpen && <PortfolioSheet initial={pf} onClose={() => setPfOpen(false)} onChange={setPf} />}

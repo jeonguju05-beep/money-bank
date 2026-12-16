@@ -17,12 +17,23 @@ const digits = (v: string) => v.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '').s
 const fmt = (v: string) => (v ? Number(v).toLocaleString('ko-KR') : '')
 
 /** 은행 입구. 처음엔 은행 이름과 지금 가진 돈(창구별 잔액)을 정하고, 이후엔 바로 입장한다. */
+/** 털린 돈을 손에 잡히는 것으로 바꿔 아쉬움이 들게 */
+function worth(amount: number): string {
+  const items: [number, string, string][] = [
+    [1_000_000, '한 달 월세', '번'], [300_000, '제주도 왕복 항공권', '장'], [20_000, '치킨', '마리'], [4_500, '아메리카노', '잔'],
+  ]
+  const [price, name, unit] = items.find(([p]) => amount >= p) ?? items[items.length - 1]
+  const n = amount / price
+  const count = n >= 10 ? Math.round(n).toLocaleString('ko-KR') : (Math.round(n * 10) / 10).toString()
+  return `${name} ${count}${unit} 값이었어요…`
+}
+
 export default function Entrance() {
   const { bank, setBank } = useBank()
   const navigate = useNavigate()
   const location = useLocation()
   // 은행을 털고 막 빠져나온 경우: 홀에서 넘겨준 탈취 내역
-  const escaped = (location.state as { escaped?: { amount: number; counter: string; item: string; total: number } } | null)?.escaped
+  const escaped = (location.state as { escaped?: { amount: number; counter: string; item: string; total: number; month?: number } } | null)?.escaped
   const saved = bank?.owner_name ?? ''
   const [setup, setSetup] = useState(!saved)
   const [name, setName] = useState(saved)
@@ -101,14 +112,17 @@ export default function Entrance() {
           <span className="eyebrow-label">MONEY BANK</span>
           {escaped && (
             <div className="escaped" role="status">
-              <b>탈출 성공</b>
-              <p>{escaped.counter}에서 <strong className="num">{won(escaped.amount)}</strong>을 털어 빠져나왔어요.</p>
+              <b>금고가 털렸어요</b>
+              <p className="lost-amt num">−{won(escaped.amount)}</p>
+              <p>{escaped.counter}에서 빠져나간 돈은 다시 돌아오지 않아요.</p>
+              <p className="lost-worth">{worth(escaped.amount)}</p>
+              {!!escaped.month && <p className="lost-month">이번 달 털린 돈 <strong className="num">{won(escaped.month)}</strong></p>}
             </div>
           )}
           <div className="bank-name"><b>{saved}</b><span>은행</span></div>
           <p className="tagline">{escaped ? '남은 자산' : '총 자산'} <b className="num">{won(bank?.total_balance ?? 0)}</b></p>
           <p className="form-msg err" role="alert">{error}</p>
-          <button className="g-btn primary wide" onClick={() => void enter()} disabled={warp}>금고 문 열고 입장</button>
+          <button className="g-btn primary wide" onClick={() => void enter()} disabled={warp}>{escaped ? '이번엔 금고를 지키러 가기' : '금고 문 열고 입장'}</button>
           <Link to="/history" className="link-btn">가계부 바로 보기</Link>
         </div>
       )}

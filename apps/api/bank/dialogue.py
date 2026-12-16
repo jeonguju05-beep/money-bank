@@ -46,6 +46,14 @@ _TELLER_LINES = [
 
 
 # 창구별 성격. 없으면 기본 은행원 대사를 쓴다.
+# 털린 뒤, 내 돈이었다는 걸 곱씹게 하는 한마디
+_REGRET = [
+    "…그 돈, 다시는 이 금고로 돌아오지 않습니다.",
+    "지켰어야 했는데… 빈 금고 칸이 하나 늘었습니다.",
+    "숫자 몇 개가 사라졌을 뿐인데, 마음 한쪽이 휑합니다.",
+    "이 돈이면 뭘 할 수 있었을까요…",
+]
+
 _UP, _DOWN = "(빨간 웃는 가면)", "(파란 우는 가면)"
 
 # 투자 창구: 코스피가 오르면 빨간 가면, 내리면 파란 가면
@@ -120,7 +128,8 @@ def robbery_lines(
         Line(speaker=f"{owner_name}님", text=f"전부 엎드려! {counter.name} 금고 열어! ({reason} 값이다!)"),
         Line(speaker="경찰봇", text=random.choice(_POLICE_LINES[tier])),
         Line(speaker=counter.teller_name, text=_teller_reaction(_PERSONA_ROBBERY_TELLER, _TELLER_LINES, counter, tier, "robbery", market)),
-        Line(speaker=NARRATOR, text=f"{owner_name}님이 {counter.name}에서 {won(amount)}을 가져갔습니다."),
+        Line(speaker=NARRATOR, text=f"{owner_name} 은행 {counter.name}에서 {won(amount)}을 가져갔습니다. 금고가 털렸습니다…"),
+        Line(speaker=NARRATOR, text=random.choice(_REGRET)),
     ]
     if balance < 0:
         lines.append(Line(speaker=NARRATOR, text=f"금고가 바닥났습니다. 적자 {won(-balance)}…"))

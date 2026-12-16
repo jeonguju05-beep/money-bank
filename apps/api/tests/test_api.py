@@ -32,7 +32,7 @@ def test_deposit_and_robbery(client):
 
     body = client.post("/api/counters/savings/robbery", json={"amount": 5_000_000, "category": "쇼핑", "item": "노트북"}).json()
     assert body["balance"] == 7_000_000 and body["month_robbed"] == 5_000_000 and body["interior"] == "low"
-    assert any("5,000,000원을 가져갔습니다" in l["text"] for l in body["lines"])
+    assert any("5,000,000원을 가져갔습니다. 금고가 털렸습니다" in l["text"] for l in body["lines"])
     assert any("노트북" in l["text"] for l in body["lines"])
 
     h = client.get("/api/history").json()

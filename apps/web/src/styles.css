@@ -325,7 +325,7 @@ table.t tr:last-child td { border-bottom: 0; }
 @media (min-width: 960px) {
   .center-screen:has(> .auth) { place-items: center end; padding-right: 7vw; }
 }
-.escape-fade { position: fixed; inset: 0; z-index: 60; background: #f3f0ff; animation: escape-fade .65s ease-in forwards; pointer-events: none; }
+.escape-fade { position: fixed; inset: 0; z-index: 60; background: radial-gradient(circle at 50% 50%, #2a0010, #05000a 70%); animation: escape-fade .65s ease-in forwards; pointer-events: none; }
 @keyframes escape-fade { from { opacity: 0; } to { opacity: 1; } }
 .escape-hint { color: #ffd0da; border-color: rgba(255, 59, 92, .45); background: rgba(40, 6, 18, .7); font-weight: 700; }
 .escaped { margin: -4px 0 14px; padding: 12px 14px; border-radius: 14px; text-align: left; background: rgba(255, 59, 92, .1); border: 1px solid rgba(255, 59, 92, .35); animation: up .5s var(--ease); }
@@ -333,7 +333,7 @@ table.t tr:last-child td { border-bottom: 0; }
 .escaped p { margin: 0; font-size: 15px; color: var(--ink); }
 .escaped p strong { font-weight: 800; }
 .entrance.arrived .entrance-card { animation: up .7s var(--ease); }
-.arrive-flash { position: fixed; inset: 0; z-index: 60; background: #f3f0ff; animation: arrive .9s ease-out forwards; pointer-events: none; }
+.arrive-flash { position: fixed; inset: 0; z-index: 60; background: radial-gradient(circle at 50% 50%, #2a0010, #05000a 70%); animation: arrive 1.4s ease-out forwards; pointer-events: none; }
 @keyframes arrive { from { opacity: 1; } to { opacity: 0; } }
 
 /* 털기 데미지 숫자 */
@@ -400,3 +400,14 @@ table.t tr:last-child td { border-bottom: 0; }
 .input.select option { background: #120c26; color: #f0eeff; }
 .input.select.on { border-color: #8fdcff; color: #d8f1ff; box-shadow: 0 0 0 3px rgba(143, 220, 255, .15); }
 .btn.bill { background: #8fdcff; color: #04121c; }
+
+/* 털린 뒤: 내 돈이 사라진 아쉬움 */
+.escaped .lost-amt { font-size: 30px; font-weight: 900; color: #ff5470; margin: 2px 0 4px; letter-spacing: -0.02em; animation: lost-drop .9s var(--ease); }
+@keyframes lost-drop { 0% { opacity: 0; transform: translateY(-10px); } 60% { opacity: 1; transform: translateY(3px); } 100% { transform: none; } }
+.escaped .lost-worth { margin-top: 6px; font-size: 14px; color: #ffc7d2; }
+.escaped .lost-month { margin-top: 4px; font-size: 13px; color: var(--muted, #a39fc0); }
+.escaped .lost-month strong { color: #ff8aa0; }
+.entrance.arrived .entrance-card { animation: up .7s var(--ease), lost-shake .5s .7s ease-in-out; }
+@keyframes lost-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+.loot-banner.lost span { color: #ffb3c1; }
+.loot-banner.lost b { color: #ff5470; }
