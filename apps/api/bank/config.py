@@ -18,7 +18,9 @@ COUNTERS = [
 COUNTER_BY_KEY = {c.key: c for c in COUNTERS}
 
 DEPOSIT_CATEGORIES = ["월급", "용돈", "부수입", "이자/배당", "기타"]
-ROBBERY_CATEGORIES = ["식비", "카페/간식", "교통", "쇼핑", "주거/공과금", "통신", "문화/여가", "의료", "경조사", "기타"]
+# 매달 어쩔 수 없이 나가는 고정비: 총격전 대신 은행원봇이 무릎 꿇고 우는 장면
+FIXED_COSTS = ["월세", "전세", "관리비", "가스비", "전기비", "수도비", "인터넷비", "통신비", "보험료", "구독료"]
+ROBBERY_CATEGORIES = ["식비", "카페/간식", "교통", "쇼핑", *FIXED_COSTS, "문화/여가", "의료", "경조사", "기타"]
 
 OWNER_NAME_MAX = 20
 ITEM_MAX = 50

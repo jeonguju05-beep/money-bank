@@ -17,6 +17,8 @@ export interface Bank {
   interior: Interior
   today: string
   categories: Record<Kind, string[]>
+  /** 월세·공과금 같은 고정비 분류: 털기 대신 은행원봇이 무릎 꿇고 운다 */
+  fixed_costs?: string[]
 }
 export interface TxOut {
   id: number; kind: Kind; counter_key: CounterKey; amount: number; category: string; occurred_on: string
@@ -38,6 +40,15 @@ export interface Report {
 export interface Kospi {
   available: boolean; name?: string; price?: number; change?: number; change_pct?: number
   market_status?: string; direction?: 'up' | 'down' | 'flat'
+}
+export interface StockHit { code: string; symbol: string; name: string; market: string; nation: 'KOR' | 'USA' }
+export interface HoldingRow {
+  id: number; code: string; name: string; nation: 'KOR' | 'USA'; quantity: number; avg_price: number; currency: 'KRW' | 'USD'
+  price: number | null; change_pct: number | null; value_krw: number; cost_krw: number; pl_krw: number | null; pl_pct: number | null
+}
+export interface Portfolio {
+  holdings: HoldingRow[]; total_value: number; total_cost: number; total_pl: number; total_pl_pct: number
+  day_change_pct: number; direction: 'up' | 'down' | 'flat'; usdkrw: number | null
 }
 export interface Receipt { amount: number | null; occurred_on: string | null; item: string; category: string; rows: string[] }
 

@@ -90,3 +90,42 @@ def test_setup_opening_balances_count_in_balance_not_in_stats(client):
 def test_setup_rejects_negative_and_blank(client):
     assert client.post("/api/setup", json={"name": "a", "balances": {"savings": -1}}).status_code == 422
     assert client.post("/api/setup", json={"name": "  "}).status_code == 422
+
+
+def test_fixed_cost_bill_has_plea_lines(client, store):
+    store.setup("지니", {"savings": 1_000_000})
+    cats = client.get("/api/bank").json()
+    assert "월세" in cats["fixed_costs"] and "월세" in cats["categories"]["robbery"]
+    r = client.post("/api/counters/savings/robbery", json={"amount": 500_000, "category": "월세"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["balance"] == 500_000
+    assert any("가지마" in l["text"] or "보내" in l["text"] or "떠나" in l["text"] or "돈이란" in l["text"] or "있다 가면" in l["text"] for l in body["lines"])
+    assert not any("엎드려" in l["text"] for l in body["lines"])
+
+
+def test_portfolio_values_holdings_with_live_quotes(client):
+    assert client.get("/api/stocks/search", params={"q": "삼성"}).json()["items"][0]["code"] == "005930"
+    assert client.get("/api/portfolio").json()["holdings"] == []
+    client.post("/api/portfolio", json={"code": "005930", "name": "삼성전자", "nation": "KOR", "quantity": 10, "avg_price": 60000})
+    p = client.post("/api/portfolio", json={"code": "AAPL.O", "name": "애플", "nation": "USA", "quantity": 2, "avg_price": 150}).json()
+    kr, us = p["holdings"]
+    assert kr["value_krw"] == 700_000 and kr["pl_krw"] == 100_000
+    assert us["value_krw"] == 560_000 and us["cost_krw"] == 420_000 and us["currency"] == "USD"
+    assert p["total_value"] == 1_260_000 and p["total_pl"] == 240_000
+    # 오늘 등락: 삼성 +2%, 애플 -1% 가중 → 상승
+    assert p["direction"] == "up" and p["day_change_pct"] > 0
+    left = client.delete(f"/api/portfolio/{us['id']}").json()
+    assert [h["code"] for h in left["holdings"]] == ["005930"]
+
+
+def test_portfolio_rejects_bad_input(client):
+    assert client.post("/api/portfolio", json={"code": "0059 30", "name": "x", "quantity": 1}).status_code == 422
+    assert client.post("/api/portfolio", json={"code": "005930", "name": "x", "quantity": 0}).status_code == 422
+    assert client.post("/api/portfolio", json={"code": "7203.T", "name": "토요타", "nation": "JPN", "quantity": 1}).status_code == 422
+
+
+def test_market_parsers():
+    from bank.market import parse_quotes
+    q = parse_quotes({"datas": [{"itemCode": "005930", "closePrice": "173,900", "fluctuationsRatio": "-1.28"}]}, "itemCode")
+    assert q["005930"].price == 173_900 and q["005930"].change_pct == -1.28

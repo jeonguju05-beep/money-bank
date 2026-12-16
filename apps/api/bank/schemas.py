@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -27,6 +27,14 @@ class TxIn(BaseModel):
     category: str = "기타"
     item: Annotated[str, StringConstraints(strip_whitespace=True, max_length=ITEM_MAX)] = ""
     occurred_on: date | None = None
+
+
+class HoldingIn(BaseModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20, pattern=r"^[A-Za-z0-9.\-]+$")]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    nation: Literal["KOR", "USA"] = "KOR"
+    quantity: float = Field(gt=0, le=1e12)
+    avg_price: float = Field(default=0, ge=0, le=1e12)
 
 
 class Line(BaseModel):

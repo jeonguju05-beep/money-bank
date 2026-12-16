@@ -347,3 +347,49 @@ table.t tr:last-child td { border-bottom: 0; }
   30% { transform: translate(-50%, -70%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -260%) scale(.95); }
 }
+
+/* 고정비: 무릎 꿇고 우는 은행원봇 */
+.plea { padding: 8px 14px; border-radius: 16px; background: rgba(20, 60, 110, .92); border: 1px solid rgba(143, 220, 255, .6); color: #e3f6ff; font-weight: 800; font-size: 17px; white-space: nowrap;
+  box-shadow: 0 6px 24px rgba(56, 160, 255, .35); animation: plea .5s var(--ease); }
+@keyframes plea { 0% { opacity: 0; transform: translateY(8px) scale(.85); } 60% { transform: translateY(-2px) scale(1.04); } 100% { opacity: 1; transform: none; } }
+.bill-hint { color: #d8f1ff; border-color: rgba(143, 220, 255, .45); background: rgba(8, 30, 54, .75); }
+.chip-group-label { display: block; margin: 12px 0 6px; font-size: 12px; color: #8fdcff; letter-spacing: .02em; }
+.chips.fixed .chip.on { background: #8fdcff; color: #04121c; border-color: #8fdcff; }
+.warn.bill { background: rgba(56, 160, 255, .1); border-color: rgba(143, 220, 255, .4); color: #d8f1ff; }
+/* 내 주식 */
+.pf-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 8px; }
+.pf-summary > div { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .08); }
+.pf-summary span { display: block; font-size: 12px; color: var(--muted, #a39fc0); }
+.pf-summary b { font-size: 16px; font-weight: 800; }
+.pf-summary small { font-size: 12px; font-weight: 700; }
+.up { color: #ff5470; } .down { color: #4da3ff; }
+.pf-note { font-size: 12px; color: var(--muted, #a39fc0); margin: 4px 0 12px; line-height: 1.5; }
+.pf-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.pf-list li { display: grid; grid-template-columns: 1fr auto auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .035); }
+.pf-list span { display: block; font-size: 12px; color: var(--muted, #a39fc0); }
+.pf-list .up, .pf-list .down { color: inherit; } .pf-list span.up { color: #ff5470; } .pf-list span.down { color: #4da3ff; }
+.pf-price, .pf-value { text-align: right; }
+.pf-name b { font-size: 15px; }
+.icon-btn { background: none; border: 0; color: var(--muted, #a39fc0); padding: 6px; border-radius: 8px; cursor: pointer; }
+.icon-btn:hover { color: #ff5470; background: rgba(255, 84, 112, .1); }
+.pf-search { position: relative; display: flex; align-items: center; }
+.pf-search svg { position: absolute; left: 14px; color: var(--muted, #a39fc0); }
+.pf-search .input { padding-left: 38px; width: 100%; }
+.pf-hits { list-style: none; padding: 4px; margin: 6px 0 0; border-radius: 12px; background: rgba(10, 6, 26, .96); border: 1px solid rgba(255, 255, 255, .1); }
+.pf-hits button { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 9px 10px; border: 0; background: none; color: inherit; border-radius: 8px; cursor: pointer; text-align: left; }
+.pf-hits button:hover { background: rgba(255, 255, 255, .06); }
+.pf-hits span, .pf-picked span { font-size: 12px; color: var(--muted, #a39fc0); }
+.pf-picked { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 79, 216, .08); border: 1px solid rgba(255, 79, 216, .3); }
+.pf-picked .chip { margin-left: auto; }
+.pf-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.pf-add .btn { display: flex; align-items: center; justify-content: center; gap: 6px; }
+@media (max-width: 520px) { .pf-list li { grid-template-columns: 1fr auto auto; } .pf-value { display: none; } }
+
+.tag-pf { display: block; font-size: 11px; color: #ffd2f3; margin-top: 2px; }
+.pf-strip { display: flex; align-items: center; gap: 10px; width: 100%; margin: 2px 0 10px; padding: 9px 12px; border-radius: 12px; cursor: pointer; text-align: left;
+  background: rgba(255, 79, 216, .08); border: 1px solid rgba(255, 79, 216, .3); color: inherit; font: inherit; }
+.pf-strip:hover { background: rgba(255, 79, 216, .14); }
+.pf-strip span { font-size: 12px; font-weight: 800; color: #ff9be8; }
+.pf-strip b { font-size: 15px; }
+.pf-strip i { font-style: normal; font-size: 13px; font-weight: 700; }
+.pf-strip em { font-style: normal; font-size: 13px; color: var(--muted, #a39fc0); }

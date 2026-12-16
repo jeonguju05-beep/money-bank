@@ -8,10 +8,12 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from bank import dialogue, ledger, ocr
-from bank.config import COUNTER_BY_KEY, COUNTERS, DEPOSIT_CATEGORIES, ROBBERY_CATEGORIES
+from bank.config import COUNTER_BY_KEY, COUNTERS, DEPOSIT_CATEGORIES, FIXED_COSTS, ROBBERY_CATEGORIES
 from bank.ledger import Month
-from bank.market import CachedQuote
-from bank.schemas import OwnerIn, SetupIn, TxIn, TxOut
+from bank import market as mk
+from bank.market import CachedQuote, QuoteBook
+from bank.portfolio import evaluate
+from bank.schemas import HoldingIn, OwnerIn, SetupIn, TxIn, TxOut
 from bank.store import Store, SupabaseStore
 
 
@@ -30,6 +32,8 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024  # Vercel 요청 본문 한도(4.5MB) 아래. 
 
 app = FastAPI(title="머니 뱅크 API")
 app.state.kospi = CachedQuote()
+app.state.quotes = QuoteBook()
+app.state.search = mk.search_stocks
 
 
 # ---------------- 인증 ----------------
@@ -90,6 +94,7 @@ def bank(store: Store = Depends(get_store)) -> dict:
         "interior": ledger.interior(total),
         "today": date.today().isoformat(),
         "categories": {"deposit": DEPOSIT_CATEGORIES, "robbery": ROBBERY_CATEGORIES},
+        "fixed_costs": FIXED_COSTS,
     }
 
 
@@ -126,11 +131,13 @@ def transact(key: str, kind: str, body: TxIn, request: Request, store: Store = D
 
     market = None
     if key == "investment":
-        quote = request.app.state.kospi.get()
-        market = quote.direction if quote else None
+        market = _market_direction(request, store)
     owner = store.get_owner_name() or "나의"
-    make = dialogue.deposit_lines if kind == ledger.DEPOSIT else dialogue.robbery_lines
-    lines = make(counter, owner, tx, bal, market)
+    if kind == ledger.ROBBERY and tx.category in FIXED_COSTS:
+        lines = dialogue.bill_lines(counter, owner, tx, bal)
+    else:
+        make = dialogue.deposit_lines if kind == ledger.DEPOSIT else dialogue.robbery_lines
+        lines = make(counter, owner, tx, bal, market)
     if change := dialogue.interior_change_line(before, after):
         lines.append(change)
     month = ledger.month_totals(txs)
@@ -139,6 +146,59 @@ def transact(key: str, kind: str, body: TxIn, request: Request, store: Store = D
         balance=bal, month_deposited=month["deposited"], month_robbed=month["robbed"],
         interior=after, total_balance=total, lines=lines,
     )
+
+
+# ---------------- 내 주식 ----------------
+
+
+def _portfolio(request: Request, store: Store) -> dict:
+    holdings = store.list_holdings()
+    if not holdings:
+        return evaluate([], {}, None)
+    book: QuoteBook = request.app.state.quotes
+    quotes = book.get([(h.code, h.nation) for h in holdings])
+    usd = book.usdkrw() if any(h.nation != "KOR" for h in holdings) else None
+    return evaluate(holdings, quotes, usd)
+
+
+def _market_direction(request: Request, store: Store) -> str | None:
+    """투자봇 가면: 내 주식이 있으면 내 주식의 오늘 등락, 없으면 코스피."""
+    try:
+        p = _portfolio(request, store)
+        if p["holdings"] and p["total_value"] > 0:
+            return p["direction"]
+    except Exception:
+        pass
+    quote = request.app.state.kospi.get()
+    return quote.direction if quote else None
+
+
+@app.get("/api/stocks/search")
+def stock_search(q: str, request: Request, store: Store = Depends(get_store)) -> dict:
+    try:
+        return {"items": request.app.state.search(q[:40])}
+    except Exception:
+        raise HTTPException(status_code=502, detail="종목 검색에 실패했어요. 잠시 뒤 다시 시도해 주세요.")
+
+
+@app.get("/api/portfolio")
+def portfolio(request: Request, store: Store = Depends(get_store)) -> dict:
+    return _portfolio(request, store)
+
+
+@app.post("/api/portfolio")
+def add_holding(body: HoldingIn, request: Request, store: Store = Depends(get_store)) -> dict:
+    if len(store.list_holdings()) >= 50:
+        raise HTTPException(status_code=422, detail="종목은 50개까지 등록할 수 있어요.")
+    store.add_holding(body.code, body.name, body.nation, body.quantity, body.avg_price)
+    return _portfolio(request, store)
+
+
+@app.delete("/api/portfolio/{holding_id}")
+def delete_holding(holding_id: int, request: Request, store: Store = Depends(get_store)) -> dict:
+    if not store.delete_holding(holding_id):
+        raise HTTPException(status_code=404, detail="없는 종목입니다.")
+    return _portfolio(request, store)
 
 
 @app.delete("/api/transactions/{tx_id}")

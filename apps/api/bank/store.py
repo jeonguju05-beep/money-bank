@@ -13,6 +13,7 @@ from typing import Protocol
 import httpx
 
 from bank.ledger import Tx
+from bank.portfolio import Holding
 
 TIMEOUT = 10
 # 창구 키 → profiles 테이블의 시작 잔액 컬럼
@@ -27,6 +28,13 @@ class Store(Protocol):
     def list_txs(self) -> list[Tx]: ...
     def insert_tx(self, counter_key: str, kind: str, amount: int, category: str, item: str, occurred_on: date) -> Tx: ...
     def delete_tx(self, tx_id: int) -> bool: ...
+    def list_holdings(self) -> list[Holding]: ...
+    def add_holding(self, code: str, name: str, nation: str, quantity: float, avg_price: float) -> Holding: ...
+    def delete_holding(self, holding_id: int) -> bool: ...
+
+
+def _holding(row: dict) -> Holding:
+    return Holding(int(row["id"]), row["code"], row["name"], row.get("nation") or "KOR", float(row["quantity"]), float(row.get("avg_price") or 0))
 
 
 def _tx(row: dict) -> Tx:
@@ -134,12 +142,35 @@ class SupabaseStore:
             r.raise_for_status()
             return bool(r.json())
 
+    def list_holdings(self) -> list[Holding]:
+        with self._client() as c:
+            r = c.get("/holdings", params={"select": "*", "order": "id.asc"})
+            r.raise_for_status()
+            return [_holding(row) for row in r.json()]
+
+    def add_holding(self, code, name, nation, quantity, avg_price) -> Holding:
+        with self._client() as c:
+            r = c.post(
+                "/holdings",
+                headers={"Prefer": "return=representation"},
+                json={"code": code, "name": name, "nation": nation, "quantity": quantity, "avg_price": avg_price},
+            )
+            r.raise_for_status()
+            return _holding(r.json()[0])
+
+    def delete_holding(self, holding_id: int) -> bool:
+        with self._client() as c:
+            r = c.delete("/holdings", params={"id": f"eq.{holding_id}"}, headers={"Prefer": "return=representation"})
+            r.raise_for_status()
+            return bool(r.json())
+
 
 class MemoryStore:
     def __init__(self) -> None:
         self.owner_name = ""
         self.opening: dict[str, int] = {}
         self.txs: list[Tx] = []
+        self.holdings: list[Holding] = []
         self._ids = count(1)
 
     def get_owner_name(self) -> str:
@@ -168,3 +199,16 @@ class MemoryStore:
         before = len(self.txs)
         self.txs = [t for t in self.txs if t.id != tx_id]
         return len(self.txs) < before
+
+    def list_holdings(self) -> list[Holding]:
+        return list(self.holdings)
+
+    def add_holding(self, code, name, nation, quantity, avg_price) -> Holding:
+        h = Holding(next(self._ids), code, name, nation, float(quantity), float(avg_price))
+        self.holdings.append(h)
+        return h
+
+    def delete_holding(self, holding_id: int) -> bool:
+        before = len(self.holdings)
+        self.holdings = [h for h in self.holdings if h.id != holding_id]
+        return len(self.holdings) < before

@@ -139,3 +139,33 @@ def interior_change_line(before: str, after: str) -> Line | None:
     else:
         text = f"돈이 빠져나가 은행이 {names[after]} 인테리어로 초라해졌습니다…"
     return Line(speaker=NARRATOR, text=text)
+
+
+_BILL_PLEAS = [
+    "가지마… 제발 가지마…",
+    "흐윽… 이번 달도 이렇게 보내야 해…?",
+    "안 돼… 방금 들어온 돈이란 말이야…",
+    "매달… 매달 이렇게 떠나가는구나…",
+    "조금만… 조금만 더 있다 가면 안 돼…?",
+]
+_BILL_FAREWELL = [
+    "…다음 달엔… 꼭 돌아와야 해…",
+    "(훌쩍) …잘 가. 아프지 말고…",
+    "또… 혼자 남았네…",
+]
+
+
+def bill_lines(counter: Counter, owner_name: str, tx: Transaction, balance: int) -> list[Line]:
+    """월세·공과금 같은 고정비: 털어 가는 게 아니라 어쩔 수 없이 떠나보낸다."""
+    reason = tx.item or tx.category
+    lines = [
+        Line(speaker=f"{owner_name}님", text=f"…{reason} 낼 날이야. 미안해, {won(tx.amount)} 꺼내 갈게."),
+        Line(speaker=counter.teller_name, text=random.choice(_BILL_PLEAS)),
+        Line(speaker=counter.teller_name, text=random.choice(_BILL_FAREWELL)),
+        Line(speaker=NARRATOR, text=f"{counter.name}에서 {reason} {won(tx.amount)}이 빠져나갔습니다."),
+    ]
+    if balance < 0:
+        lines.append(Line(speaker=NARRATOR, text=f"금고가 바닥났습니다. 적자 {won(-balance)}…"))
+    else:
+        lines.append(Line(speaker=NARRATOR, text=f"남은 금고: {won(balance)}"))
+    return lines

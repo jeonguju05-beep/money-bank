@@ -7,8 +7,9 @@ import * as THREE from 'three'
 import { signOut } from '../auth'
 import { useBank } from '../bank'
 import DialogueBox from '../components/DialogueBox'
+import PortfolioSheet from '../components/PortfolioSheet'
 import TxSheet from '../components/TxSheet'
-import { api, post, type CounterKey, type Kind, type Kospi, type TxIn, type TxOut } from '../lib/api'
+import { api, post, type CounterKey, type Kind, type Kospi, type Portfolio, type TxIn, type TxOut } from '../lib/api'
 import { useCountUp, won } from '../lib/format'
 import { sound } from '../lib/sound'
 import { Beam, Burst, Coins, CounterDesk, DataCubeFlight, Drone, Gun, Reticle } from '../three/Props'
@@ -45,6 +46,9 @@ type Phase =
   | { t: 'loot'; key: CounterKey; out: TxOut }
   | { t: 'talk'; key: CounterKey; out: TxOut }
   | { t: 'escape'; key: CounterKey; out: TxOut; step: 0 | 1 }
+  | { t: 'bill'; key: CounterKey; payload: TxIn; out?: TxOut }
+const PLEAS = ['가지마…', '흐윽… 가지마…', '제발… 가지 마…', '으아앙… 안 돼…']
+
 type Fx = { id: number; kind: 'beam' | 'enemy' | 'burst' | 'boom'; a: V3; b?: V3 }
 
 let uid = 0
@@ -60,7 +64,31 @@ function useKospi() {
   return k
 }
 
-function greeting(key: CounterKey, kospi: Kospi | null): string {
+/** 투자봇 가면 기준: 내 주식이 있으면 내 주식, 없으면 코스피 */
+type Mkt = { available: boolean; mine: boolean; down: boolean; pct: number }
+function marketOf(kospi: Kospi | null, pf: Portfolio | null): Mkt {
+  if (pf && pf.holdings.length && pf.total_value > 0) return { available: true, mine: true, down: pf.direction === 'down', pct: pf.day_change_pct }
+  if (kospi?.available) return { available: true, mine: false, down: kospi.direction === 'down', pct: kospi.change_pct ?? 0 }
+  return { available: false, mine: false, down: false, pct: 0 }
+}
+
+function usePortfolio() {
+  const [p, setP] = useState<Portfolio | null>(null)
+  useEffect(() => {
+    const load = () => api<Portfolio>('/portfolio').then(setP).catch(() => {})
+    void load()
+    const t = setInterval(load, 60_000)
+    return () => clearInterval(t)
+  }, [])
+  return [p, setP] as const
+}
+
+function greeting(key: CounterKey, kospi: Kospi | null, m?: Mkt): string {
+  if (key === 'investment' && m?.mine) {
+    return m.down
+      ? `내 주식 오늘 ${m.pct}%… 파란 우는 가면이에요. 흑.`
+      : `내 주식 오늘 +${m.pct}%! 빨간 웃는 가면 장착 완료.`
+  }
   if (key === 'investment') {
     if (!kospi?.available) return '시세 신호가 끊겼어요. 일단 웃는 가면을 쓸게요.'
     return kospi.direction === 'down'
@@ -126,6 +154,29 @@ function splitDamage(amount: number, n: number): number[] {
 
 type Dmg = { id: number; x: number; y: number; v: number; big: boolean }
 
+/** 자식을 목표 위치로 폴짝 옮긴다 (창구 뒤 → 창구 앞) */
+function Mover({ to, children }: { to: V3; children: React.ReactNode }) {
+  const g = useRef<THREE.Group>(null)
+  const from = useRef(new THREE.Vector3(...to))
+  const t = useRef(1)
+  const goal = useRef(new THREE.Vector3(...to))
+  useEffect(() => {
+    if (!g.current) return
+    if (goal.current.equals(new THREE.Vector3(...to))) return
+    from.current.copy(g.current.position)
+    goal.current.set(...to)
+    t.current = 0
+  }, [to])
+  useFrame((_, dt) => {
+    if (!g.current || t.current >= 1) return
+    t.current = Math.min(1, t.current + dt / 0.7)
+    const e = t.current < 0.5 ? 2 * t.current * t.current : 1 - (-2 * t.current + 2) ** 2 / 2
+    g.current.position.lerpVectors(from.current, goal.current, e)
+    g.current.position.y += Math.sin(Math.PI * t.current) * 0.9
+  })
+  return <group ref={g} position={to}>{children}</group>
+}
+
 function Loader() {
   const { progress, active } = useProgress()
   if (!active) return null
@@ -138,6 +189,9 @@ export default function Hall() {
   const { bank, setBank } = useBank()
   const L: Layout = useLayout()
   const kospi = useKospi()
+  const [pf, setPf] = usePortfolio()
+  const [pfOpen, setPfOpen] = useState(false)
+  const mkt = marketOf(kospi, pf)
   const [phase, setPhase] = useState<Phase>({ t: 'idle' })
   const [targets, setTargets] = useState<Target[]>([])
   const [fx, setFx] = useState<Fx[]>([])
@@ -156,12 +210,18 @@ export default function Hall() {
   const [dmgs, setDmgs] = useState<Dmg[]>([])
   const dmgQueue = useRef<number[]>([])
   const [fade, setFade] = useState(false)
+  const [plea, setPlea] = useState(0)
+  const fixed = bank?.fixed_costs ?? []
+  const isBill = (category: string) => fixed.includes(category)
 
   const key = phase.t === 'idle' ? null : phase.key
   const pad = key ? L.pads[key] : null
   const raiding = phase.t === 'raid'
   const atCounter = (k: CounterKey) => L.pads[k]
   const robotAt = (k: CounterKey): V3 => v3.add(atCounter(k), [0, 0.45, -0.3])
+  /** 고정비: 창구 앞으로 나와 무릎 꿇는 자리 */
+  const kneelAt = (k: CounterKey): V3 => v3.add(atCounter(k), [0, 0, 1.3])
+  const billKey = phase.t === 'bill' || (phase.t === 'talk' && phase.out.kind === 'robbery' && isBill(phase.out.category)) ? phase.key : null
 
   const cam = useMemo(() => {
     // 탈출: 출구 쪽으로 돌아선 뒤 문을 지나 달려 나간다
@@ -172,12 +232,13 @@ export default function Hall() {
         : { pos: [0, h, 13.6] as V3, look: [0, h, 24] as V3 }
     }
     if (!pad) return { pos: L.cam.pos, look: L.cam.look }
+    if (billKey) return { pos: v3.add(pad, [0, 1.75, 5.8 * L.zoom]), look: v3.add(pad, [0, 0.85, 1.1]) }
     return counterCam(L, pad, raiding || phase.t === 'loot')
-  }, [L, pad, raiding, phase])
+  }, [L, pad, raiding, phase, billKey])
 
   const tagPoints = useMemo(() => {
     const out: Record<string, V3> = {}
-    for (const k of KEYS) out[k] = v3.add(L.pads[k], [0, 3.45, 0.3])
+    for (const k of KEYS) { out[k] = v3.add(L.pads[k], [0, 3.45, 0.3]); out['plea_' + k] = v3.add(L.pads[k], [0, 1.95, 1.3]) }
     out.taunt = v3.add(robotAt('installment'), [0, HEIGHT.guard + 0.35, 0])
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -217,6 +278,7 @@ export default function Hall() {
       setTimeout(() => { sound.ding(); setPhase({ t: 'talk', key: k, out }) }, 1150)
       return
     }
+    if (isBill(payload.category)) return payBill(k, payload)
     const p = L.pads[k]
     const list: Target[] = Array.from({ length: droneCount(payload.amount) }, (_, i) => ({ id: `d${i}`, kind: 'drone' as const, at: droneSlot(L, p, i), hp: 1 }))
     const big = k === 'installment'
@@ -225,6 +287,23 @@ export default function Hall() {
     dmgQueue.current = splitDamage(payload.amount, list.reduce((n, t) => n + t.hp, 0))
     setPhase({ t: 'raid', key: k, payload })
     sound.alarm()
+  }
+
+  /** 고정비: 총 대신, 은행원봇이 창구 앞으로 나와 무릎 꿇고 울며 보내 준다 */
+  function payBill(k: CounterKey, payload: TxIn) {
+    setPhase({ t: 'bill', key: k, payload })
+    sound.step()
+    setPlea(0)
+    const cry = setInterval(() => setPlea((n) => n + 1), 1100)
+    setTimeout(() => {
+      record(k, 'robbery', payload)
+        .then((out) => {
+          sound.coins()
+          setPhase({ t: 'bill', key: k, payload, out })
+          setTimeout(() => { clearInterval(cry); setPhase({ t: 'talk', key: k, out }) }, 2300)
+        })
+        .catch((e: Error) => { clearInterval(cry); setError(e.message); setPhase({ t: 'menu', key: k }) })
+    }, 2600)
   }
 
   function shoot(t: Target) {
@@ -298,7 +377,7 @@ export default function Hall() {
     setPhase({ t: 'menu', key: phase.key })
   }
   function endTalk() {
-    if (phase.t === 'talk' && phase.out.kind === 'robbery') return escape(phase.key, phase.out)
+    if (phase.t === 'talk' && phase.out.kind === 'robbery' && !isBill(phase.out.category)) return escape(phase.key, phase.out)
     setTargets([])
     setAimAt(null)
     setGuardHit(0)
@@ -324,18 +403,19 @@ export default function Hall() {
   if (!bank) return null
 
   // ---------- 상태별 로봇 연기 ----------
-  const robbedKey = phase.t === 'loot' || phase.t === 'escape' || (phase.t === 'talk' && phase.out.kind === 'robbery') ? phase.key : null
+  const robbedKey = phase.t === 'loot' || phase.t === 'escape' || (phase.t === 'talk' && phase.out.kind === 'robbery' && !billKey) ? phase.key : null
   const happyKey = phase.t === 'deposit' || (phase.t === 'talk' && phase.out.kind === 'deposit') ? phase.key : null
   const tellerTarget = targets.find((t) => t.kind !== 'drone')
   const isDown = (k: CounterKey) => robbedKey === k || (raiding && phase.key === k && !!tellerTarget && tellerTarget.hp <= 0)
 
   function act(k: CounterKey): { anim: Anim; mood: Mood } {
+    if (billKey === k) return { anim: 'Idle', mood: 'sad' }
     if (isDown(k)) return { anim: 'Death', mood: 'surprised' }
     if (raiding && phase.key === k) return k === 'installment' ? { anim: guardHit ? 'Punch' : 'Idle', mood: 'angry' } : { anim: 'No', mood: 'surprised' }
     if (happyKey === k) return { anim: 'ThumbsUp', mood: 'none' }
     if (phase.t === 'menu' && phase.key === k) return { anim: k === 'installment' ? 'No' : 'Wave', mood: k === 'installment' ? 'angry' : 'none' }
     if (k === 'installment') return { anim: 'Idle', mood: 'angry' }
-    if (k === 'investment' && kospi?.available && kospi.direction === 'down') return { anim: 'Idle', mood: 'sad' }
+    if (k === 'investment' && mkt.available && mkt.down) return { anim: 'Idle', mood: 'sad' }
     return { anim: 'Idle', mood: 'none' }
   }
   const counters = Object.fromEntries(bank.counters.map((c) => [c.key, c]))
@@ -359,10 +439,12 @@ export default function Hall() {
             return (
               <group key={k}>
                 <CounterDesk position={L.pads[k]} width={L.desk} color={COLOR[k]} no={DESK[k].no} label={DESK[k].label} active={key === k} onClick={() => goTo(k)} />
+                <Mover to={billKey === k ? kneelAt(k) : robotAt(k)}>
                 <Robot
-                  skin={SKIN[k]} height={big ? HEIGHT.guard : HEIGHT.teller} position={robotAt(k)} armor={big}
+                  skin={SKIN[k]} height={big ? HEIGHT.guard : HEIGHT.teller} armor={big}
+                  kneel={billKey === k} tears={billKey === k}
                   anim={a.anim} animKey={big ? guardHit : 0} mood={a.mood} hit={big ? guardHit : 0}
-                  mask={k === 'investment' && !isDown(k) ? (kospi?.available && kospi.direction === 'down' ? 'cry' : 'smile') : null}
+                  mask={k === 'investment' && !isDown(k) ? (mkt.available && mkt.down ? 'cry' : 'smile') : null}
                   onClick={(e) => {
                     e.stopPropagation()
                     const t = targets.find((x) => x.kind !== 'drone')
@@ -370,6 +452,7 @@ export default function Hall() {
                     else goTo(k)
                   }}
                 />
+                </Mover>
               </group>
             )
           })}
@@ -384,6 +467,9 @@ export default function Hall() {
           <Gun visible={raiding || phase.t === 'loot' || phase.t === 'escape'} shot={shot} aim={aimAt} muzzle={muzzle} />
 
           {phase.t === 'deposit' && pad && <DataCubeFlight from={camAhead([0.25, -0.45, -1.4])} to={v3.add(robotAt(phase.key), [0, 1.1, 0.4])} />}
+          {phase.t === 'bill' && phase.out && (
+            <Coins from={v3.add(kneelAt(phase.key), [0, 0.9, 0.2])} to={camAhead([0, -1.0, -2.6])} count={14} />
+          )}
           {phase.t === 'loot' && pad && (
             <Coins from={v3.add(robotAt(phase.key), [0, 0.9, 0.6])} to={camAhead([0, -1.15, -3.2])} count={18} />
           )}
@@ -408,11 +494,12 @@ export default function Hall() {
               <button className={`tag ${key === k ? 'on' : ''}`} style={{ ['--c' as string]: COLOR[k] }} onClick={() => goTo(k)} tabIndex={lobby ? 0 : -1}>
                 <span className="tag-name">{c?.name}</span>
                 <b className={`tag-bal num ${(c?.balance ?? 0) < 0 ? 'neg' : ''}`}>{won(c?.balance ?? 0)}</b>
-                {k === 'investment' && kospi?.available && (
-                  <span className={`tag-kospi ${kospi.direction === 'down' ? 'down' : 'up'}`}>
-                    코스피 {kospi.direction === 'down' ? '▼' : '▲'} {Math.abs(kospi.change_pct ?? 0)}%
+                {k === 'investment' && mkt.available && (
+                  <span className={`tag-kospi ${mkt.down ? 'down' : 'up'}`}>
+                    {mkt.mine ? '내 주식' : '코스피'} {mkt.down ? '▼' : '▲'} {Math.abs(mkt.pct)}%
                   </span>
                 )}
+                {k === 'investment' && mkt.mine && pf && <span className="tag-pf num">평가 {won(pf.total_value)}</span>}
                 {k === 'installment' && (
                   <span className="tag-hp" aria-label={`장갑 ${guardHp}/${GUARD_HP}`}>
                     {Array.from({ length: GUARD_HP }, (_, i) => <i key={i} className={i < guardHp ? 'on' : ''} />)}
@@ -424,6 +511,11 @@ export default function Hall() {
         })}
       </div>
       <div className="tags">
+        {KEYS.map((k) => (
+          <div key={k} className="tag-anchor" ref={(el) => { anchors.current['plea_' + k] = el }}>
+            {phase.t === 'bill' && phase.key === k && <div className="plea" key={plea}>{PLEAS[plea % PLEAS.length]}</div>}
+          </div>
+        ))}
         <div className="tag-anchor" ref={(el) => { anchors.current.taunt = el }}>
           {raiding && phase.key === 'installment' && guardHit > 0 && guardHp > 0 && (
             <div className="taunt" key={guardHit}>{TAUNTS[Math.min(guardHit, GUARD_HP) - 1]}</div>
@@ -465,7 +557,15 @@ export default function Hall() {
               <span className="speaker" style={{ color: COLOR[phase.key] }}>{counters[phase.key]?.teller_name}</span>
               <span className="panel-bal">{counters[phase.key]?.name} 잔액 <b className="num">{won(counters[phase.key]?.balance ?? 0)}</b></span>
             </div>
-            <p>{greeting(phase.key, kospi)}</p>
+            <p>{greeting(phase.key, kospi, mkt)}</p>
+            {phase.key === 'investment' && (
+              <button className="pf-strip" onClick={() => setPfOpen(true)}>
+                <span>내 주식</span>
+                {pf?.holdings.length
+                  ? <><b className="num">{won(pf.total_value)}</b><i className={pf.total_pl >= 0 ? 'up' : 'down'}>{pf.total_pl >= 0 ? '+' : ''}{won(pf.total_pl)}</i></>
+                  : <em>보유 종목을 등록하면 실시간 시세와 연결돼요 →</em>}
+              </button>
+            )}
             {error && <p className="err">{error}</p>}
             <div className="menu-actions">
               <button className="g-btn primary" onClick={() => setPhase({ t: 'form', key: phase.key, kind: 'deposit' })}>입금</button>
@@ -489,6 +589,7 @@ export default function Hall() {
           </div>
         )}
         {phase.t === 'escape' && <p className="hint escape-hint">경보 발령! 출구로 탈출 중…</p>}
+        {phase.t === 'bill' && <p className="hint bill-hint">{phase.payload.item || phase.payload.category} {won(phase.payload.amount)} · {phase.out ? '떠나보내는 중…' : '은행원봇이 매달리고 있어요…'}</p>}
         {phase.t === 'talk' && <DialogueBox lines={phase.out.lines} onDone={endTalk} />}
       </div>
 
@@ -496,9 +597,11 @@ export default function Hall() {
         <div className="loot-banner"><span>탈취 완료</span><b className="num">{won(phase.out.amount)}</b></div>
       )}
 
+      {pfOpen && <PortfolioSheet initial={pf} onClose={() => setPfOpen(false)} onChange={setPf} />}
+
       {phase.t === 'form' && (
         <TxSheet
-          counter={counters[phase.key]} initialKind={phase.kind} categories={bank.categories} today={bank.today}
+          counter={counters[phase.key]} initialKind={phase.kind} categories={bank.categories} fixed={fixed} today={bank.today}
           onClose={() => setPhase({ t: 'menu', key: phase.key })}
           onSubmit={(kind, p) => submitForm(phase.key, kind, p)}
         />

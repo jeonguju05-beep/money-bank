@@ -10,6 +10,7 @@ interface Props {
   counter: Counter
   initialKind: Kind
   categories: Record<Kind, string[]>
+  fixed?: string[]
   today: string
   onClose: () => void
   onSubmit: (kind: Kind, payload: TxIn) => Promise<void>
@@ -17,7 +18,7 @@ interface Props {
 
 const QUICK = [10_000, 50_000, 100_000, 1_000_000]
 
-export default function TxSheet({ counter, initialKind, categories, today, onClose, onSubmit }: Props) {
+export default function TxSheet({ counter, initialKind, categories, fixed = [], today, onClose, onSubmit }: Props) {
   const [kind, setKind] = useState<Kind>(initialKind)
   const [amount, setAmount] = useState('')
   const [item, setItem] = useState('')
@@ -28,7 +29,8 @@ export default function TxSheet({ counter, initialKind, categories, today, onClo
   const [ocr, setOcr] = useState<{ state: 'busy' | 'ok' | 'err'; text: string } | null>(null)
   const value = Number(amount || 0)
   const robbing = kind === 'robbery'
-  const vault = robbing && counter.key === 'installment'
+  const bill = robbing && fixed.includes(category)
+  const vault = robbing && !bill && counter.key === 'installment'
 
   function switchKind(k: Kind) {
     setKind(k)
@@ -105,22 +107,35 @@ export default function TxSheet({ counter, initialKind, categories, today, onClo
         <div className="field">
           <label>분류</label>
           <div className="chips" style={{ marginBottom: 0 }}>
-            {categories[kind].map((c) => (
+            {categories[kind].filter((c) => !robbing || !fixed.includes(c)).map((c) => (
               <button type="button" key={c} className={`chip ${c === category ? 'on' : ''}`} onClick={() => setCategory(c)}>{c}</button>
             ))}
           </div>
+          {robbing && fixed.length > 0 && (
+            <>
+              <span className="chip-group-label">고정비 · 총격 없이 조용히 빠져나가요</span>
+              <div className="chips fixed" style={{ marginBottom: 0 }}>
+                {fixed.map((c) => (
+                  <button type="button" key={c} className={`chip ${c === category ? 'on' : ''}`} onClick={() => setCategory(c)}>{c}</button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
         <div className="field">
           <label htmlFor="date">날짜</label>
           <input id="date" className="input" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
 
-        {robbing && (
+        {bill && (
+          <p className="warn bill"><span>💧</span><span><b>{category}</b>는 매달 나가는 고정비예요. 총은 넣어 두세요. 은행원봇이 무릎 꿇고 울면서 보내 줄 거예요.</span></p>
+        )}
+        {robbing && !bill && (
           <p className="warn"><ShieldAlert size={18} style={{ flex: 'none' }} /><span>경찰봇 <b>{droneCount(value)}대</b> 출동 예정{vault ? ' · 금고봇 G-10의 장갑을 10번 맞혀야 열려요' : ''}. 큰돈일수록 경찰봇이 늘어나요. 작전을 취소하면 기록되지 않아요.</span></p>
         )}
         <p className="form-msg err" role="alert">{error}</p>
         <button className={`btn block ${robbing ? 'red' : ''}`} disabled={busy || !value}>
-          {value ? `${won(value)} ${robbing ? '털기 작전 개시' : '입금하기'}` : robbing ? '털기 작전 개시' : '입금하기'}
+          {(value ? `${won(value)} ` : '') + (bill ? `${category} 보내기` : robbing ? '털기 작전 개시' : '입금하기')}
         </button>
       </form>
     </Sheet>
