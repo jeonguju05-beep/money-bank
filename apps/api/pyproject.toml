@@ -1,0 +1,25 @@
+[project]
+name = "money-bank-api"
+version = "0.2.0"
+description = "머니 뱅크 API: FastAPI + Supabase"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168.1",
+    "httpx>=0.28",
+    "onnxruntime>=1.20",
+    "rapidocr>=3.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=9.2.0",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.uv]
+package = false

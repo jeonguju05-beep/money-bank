@@ -1,0 +1,139 @@
+"""데이터 저장소.
+
+SupabaseStore 는 로그인한 사용자의 토큰으로 Supabase REST(PostgREST)를 부른다.
+그래서 DB의 RLS 정책이 그대로 적용되어, 남의 은행 내역은 읽을 수도 쓸 수도 없다.
+MemoryStore 는 테스트용.
+"""
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from itertools import count
+from typing import Protocol
+
+import httpx
+
+from bank.ledger import Tx
+
+TIMEOUT = 10
+
+
+class Store(Protocol):
+    def get_owner_name(self) -> str: ...
+    def set_owner_name(self, name: str) -> str: ...
+    def list_txs(self) -> list[Tx]: ...
+    def insert_tx(self, counter_key: str, kind: str, amount: int, category: str, item: str, occurred_on: date) -> Tx: ...
+    def delete_tx(self, tx_id: int) -> bool: ...
+
+
+def _tx(row: dict) -> Tx:
+    created = row.get("created_at")
+    return Tx(
+        id=int(row["id"]),
+        counter_key=row["counter_key"],
+        kind=row["kind"],
+        amount=int(row["amount"]),
+        category=row.get("category") or "기타",
+        item=row.get("item") or "",
+        occurred_on=date.fromisoformat(row["occurred_on"]),
+        created_at=datetime.fromisoformat(created) if created else None,
+    )
+
+
+@dataclass
+class SupabaseStore:
+    url: str
+    anon_key: str
+    token: str
+    user_id: str
+
+    def _client(self) -> httpx.Client:
+        return httpx.Client(
+            base_url=f"{self.url}/rest/v1",
+            headers={"apikey": self.anon_key, "Authorization": f"Bearer {self.token}"},
+            timeout=TIMEOUT,
+        )
+
+    def get_owner_name(self) -> str:
+        with self._client() as c:
+            r = c.get("/profiles", params={"select": "owner_name", "user_id": f"eq.{self.user_id}"})
+            r.raise_for_status()
+            rows = r.json()
+        return rows[0]["owner_name"] if rows else ""
+
+    def set_owner_name(self, name: str) -> str:
+        with self._client() as c:
+            r = c.post(
+                "/profiles",
+                params={"on_conflict": "user_id"},
+                headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+                json={"user_id": self.user_id, "owner_name": name},
+            )
+            r.raise_for_status()
+        return name
+
+    def list_txs(self) -> list[Tx]:
+        rows: list[dict] = []
+        page = 1000
+        with self._client() as c:
+            while True:
+                r = c.get(
+                    "/transactions",
+                    params={"select": "*", "order": "id.asc"},
+                    headers={"Range-Unit": "items", "Range": f"{len(rows)}-{len(rows) + page - 1}"},
+                )
+                r.raise_for_status()
+                batch = r.json()
+                rows.extend(batch)
+                if len(batch) < page:
+                    break
+        return [_tx(row) for row in rows]
+
+    def insert_tx(self, counter_key, kind, amount, category, item, occurred_on) -> Tx:
+        with self._client() as c:
+            r = c.post(
+                "/transactions",
+                headers={"Prefer": "return=representation"},
+                json={
+                    "counter_key": counter_key,
+                    "kind": kind,
+                    "amount": amount,
+                    "category": category,
+                    "item": item,
+                    "occurred_on": occurred_on.isoformat(),
+                },
+            )
+            r.raise_for_status()
+            return _tx(r.json()[0])
+
+    def delete_tx(self, tx_id: int) -> bool:
+        with self._client() as c:
+            r = c.delete("/transactions", params={"id": f"eq.{tx_id}"}, headers={"Prefer": "return=representation"})
+            r.raise_for_status()
+            return bool(r.json())
+
+
+class MemoryStore:
+    def __init__(self) -> None:
+        self.owner_name = ""
+        self.txs: list[Tx] = []
+        self._ids = count(1)
+
+    def get_owner_name(self) -> str:
+        return self.owner_name
+
+    def set_owner_name(self, name: str) -> str:
+        self.owner_name = name
+        return name
+
+    def list_txs(self) -> list[Tx]:
+        return list(self.txs)
+
+    def insert_tx(self, counter_key, kind, amount, category, item, occurred_on) -> Tx:
+        tx = Tx(next(self._ids), counter_key, kind, amount, category, item, occurred_on, datetime.now())
+        self.txs.append(tx)
+        return tx
+
+    def delete_tx(self, tx_id: int) -> bool:
+        before = len(self.txs)
+        self.txs = [t for t in self.txs if t.id != tx_id]
+        return len(self.txs) < before
