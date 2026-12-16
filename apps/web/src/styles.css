@@ -321,3 +321,29 @@ table.t tr:last-child td { border-bottom: 0; }
 .opening-total { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 4px 0; font-size: 14px; color: var(--muted); }
 .opening-total b { font-size: 18px; color: #fff; }
 @media (max-width: 420px) { .opening-label small { display: none; } }
+/* 넓은 화면: 로그인 카드를 오른쪽으로 비켜 금고 문이 보이게 */
+@media (min-width: 960px) {
+  .center-screen:has(> .auth) { place-items: center end; padding-right: 7vw; }
+}
+.escape-fade { position: fixed; inset: 0; z-index: 60; background: #f3f0ff; animation: escape-fade .65s ease-in forwards; pointer-events: none; }
+@keyframes escape-fade { from { opacity: 0; } to { opacity: 1; } }
+.escape-hint { color: #ffd0da; border-color: rgba(255, 59, 92, .45); background: rgba(40, 6, 18, .7); font-weight: 700; }
+.escaped { margin: -4px 0 14px; padding: 12px 14px; border-radius: 14px; text-align: left; background: rgba(255, 59, 92, .1); border: 1px solid rgba(255, 59, 92, .35); animation: up .5s var(--ease); }
+.escaped b { display: block; font-size: 12px; letter-spacing: .2em; color: #ff8aa0; margin-bottom: 2px; }
+.escaped p { margin: 0; font-size: 15px; color: var(--ink); }
+.escaped p strong { font-weight: 800; }
+.entrance.arrived .entrance-card { animation: up .7s var(--ease); }
+.arrive-flash { position: fixed; inset: 0; z-index: 60; background: #f3f0ff; animation: arrive .9s ease-out forwards; pointer-events: none; }
+@keyframes arrive { from { opacity: 1; } to { opacity: 0; } }
+
+/* 털기 데미지 숫자 */
+.dmg-layer { position: fixed; inset: 0; z-index: 45; pointer-events: none; overflow: hidden; }
+.dmg { position: absolute; transform: translate(-50%, -50%); font-size: 28px; font-weight: 900; color: #ffe066; letter-spacing: -0.02em; white-space: nowrap;
+  -webkit-text-stroke: 1.5px #3a0012; paint-order: stroke fill; text-shadow: 0 3px 0 #b3123c, 0 6px 18px rgba(255, 40, 90, .6); animation: dmg 1.3s cubic-bezier(.2, .8, .3, 1) forwards; }
+.dmg.big { font-size: 40px; color: #fff3b0; }
+@keyframes dmg {
+  0% { opacity: 0; transform: translate(-50%, -20%) scale(.6); }
+  15% { opacity: 1; transform: translate(-50%, -60%) scale(1.25); }
+  30% { transform: translate(-50%, -70%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -260%) scale(.95); }
+}

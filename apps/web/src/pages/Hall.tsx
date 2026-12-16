@@ -2,7 +2,7 @@ import { useProgress } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { BarChart3, BookOpen, LogOut } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import * as THREE from 'three'
 import { signOut } from '../auth'
 import { useBank } from '../bank'
@@ -44,6 +44,7 @@ type Phase =
   | { t: 'raid'; key: CounterKey; payload: TxIn }
   | { t: 'loot'; key: CounterKey; out: TxOut }
   | { t: 'talk'; key: CounterKey; out: TxOut }
+  | { t: 'escape'; key: CounterKey; out: TxOut; step: 0 | 1 }
 type Fx = { id: number; kind: 'beam' | 'enemy' | 'burst' | 'boom'; a: V3; b?: V3 }
 
 let uid = 0
@@ -110,6 +111,21 @@ function Projector({ points, els }: { points: Record<string, V3>; els: RefObject
   return null
 }
 
+/** 캔버스 밖(DOM)에서 3D 좌표를 화면 좌표로 바꿀 수 있게 카메라와 크기를 넘겨준다 */
+function CamGrab({ out }: { out: RefObject<{ cam: THREE.Camera | null; w: number; h: number }> }) {
+  const { camera, size } = useThree()
+  useFrame(() => { out.current.cam = camera; out.current.w = size.width; out.current.h = size.height })
+  return null
+}
+
+/** 금액을 n번의 타격으로 나눈 몫들 (합이 정확히 금액) */
+function splitDamage(amount: number, n: number): number[] {
+  const base = Math.floor(amount / n)
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? amount - base * (n - 1) : base))
+}
+
+type Dmg = { id: number; x: number; y: number; v: number; big: boolean }
+
 function Loader() {
   const { progress, active } = useProgress()
   if (!active) return null
@@ -135,6 +151,11 @@ export default function Hall() {
   const sending = useRef(false)
   const muzzle = useRef<THREE.Object3D>(null)
   const anchors = useRef<Record<string, HTMLElement | null>>({})
+  const navigate = useNavigate()
+  const camInfo = useRef<{ cam: THREE.Camera | null; w: number; h: number }>({ cam: null, w: 0, h: 0 })
+  const [dmgs, setDmgs] = useState<Dmg[]>([])
+  const dmgQueue = useRef<number[]>([])
+  const [fade, setFade] = useState(false)
 
   const key = phase.t === 'idle' ? null : phase.key
   const pad = key ? L.pads[key] : null
@@ -143,9 +164,16 @@ export default function Hall() {
   const robotAt = (k: CounterKey): V3 => v3.add(atCounter(k), [0, 0.45, -0.3])
 
   const cam = useMemo(() => {
+    // 탈출: 출구 쪽으로 돌아선 뒤 문을 지나 달려 나간다
+    if (phase.t === 'escape') {
+      const h = L.cam.pos[1] - 0.4
+      return phase.step === 0
+        ? { pos: [0, h, 3.4] as V3, look: [0, h, 13] as V3 }
+        : { pos: [0, h, 13.6] as V3, look: [0, h, 24] as V3 }
+    }
     if (!pad) return { pos: L.cam.pos, look: L.cam.look }
     return counterCam(L, pad, raiding || phase.t === 'loot')
-  }, [L, pad, raiding, phase.t])
+  }, [L, pad, raiding, phase])
 
   const tagPoints = useMemo(() => {
     const out: Record<string, V3> = {}
@@ -194,6 +222,7 @@ export default function Hall() {
     const big = k === 'installment'
     list.push({ id: big ? 'g' : 't', kind: big ? 'guard' : 'teller', at: v3.add(robotAt(k), [0, big ? 1.25 : 1.15, 0.1]), hp: big ? GUARD_HP : 1 })
     setTargets(list)
+    dmgQueue.current = splitDamage(payload.amount, list.reduce((n, t) => n + t.hp, 0))
     setPhase({ t: 'raid', key: k, payload })
     sound.alarm()
   }
@@ -211,6 +240,15 @@ export default function Hall() {
     }, 40)
     setTimeout(() => {
       addFx({ kind: left <= 0 ? 'boom' : 'burst', a: t.at }, left <= 0 ? 800 : 400)
+      const v = dmgQueue.current.shift()
+      const { cam, w, h } = camInfo.current
+      if (v && cam) {
+        const p = new THREE.Vector3(...t.at).project(cam)
+        const id = ++uid
+        const jitter = (Math.random() - 0.5) * 40
+        setDmgs((d) => [...d, { id, x: ((p.x + 1) / 2) * w + jitter, y: ((1 - p.y) / 2) * h - 30, v, big: left <= 0 }])
+        setTimeout(() => setDmgs((d) => d.filter((x) => x.id !== id)), 1300)
+      }
       if (t.kind === 'guard') { setGuardHit((h) => h + 1); if (left > 0) sound.clang() }
       if (left <= 0) { sound.boom(); setShake(Date.now()) } else if (t.kind !== 'guard') sound.hit()
     }, 120)
@@ -254,21 +292,39 @@ export default function Hall() {
 
   function cancelRaid() {
     if (phase.t !== 'raid' || sending.current) return
+    dmgQueue.current = []
     setTargets([])
     setAimAt(null)
     setPhase({ t: 'menu', key: phase.key })
   }
   function endTalk() {
+    if (phase.t === 'talk' && phase.out.kind === 'robbery') return escape(phase.key, phase.out)
     setTargets([])
     setAimAt(null)
     setGuardHit(0)
     setPhase({ t: 'idle' })
   }
 
+  function escape(k: CounterKey, out: TxOut) {
+    setAimAt(null)
+    setPhase({ t: 'escape', key: k, out, step: 0 })
+    sound.alarm()
+    setTimeout(() => {
+      setPhase((p) => (p.t === 'escape' ? { ...p, step: 1 } : p))
+      sound.open()
+    }, 1100)
+    ;[1300, 1600, 1900, 2200].forEach((ms) => setTimeout(() => sound.step(), ms))
+    setTimeout(() => setFade(true), 2350)
+    setTimeout(() => {
+      const c = bank?.counters.find((x) => x.key === k)
+      navigate('/', { state: { escaped: { amount: out.amount, counter: c?.name ?? '', item: out.category, total: out.total_balance } } })
+    }, 3000)
+  }
+
   if (!bank) return null
 
   // ---------- 상태별 로봇 연기 ----------
-  const robbedKey = phase.t === 'loot' || (phase.t === 'talk' && phase.out.kind === 'robbery') ? phase.key : null
+  const robbedKey = phase.t === 'loot' || phase.t === 'escape' || (phase.t === 'talk' && phase.out.kind === 'robbery') ? phase.key : null
   const happyKey = phase.t === 'deposit' || (phase.t === 'talk' && phase.out.kind === 'deposit') ? phase.key : null
   const tellerTarget = targets.find((t) => t.kind !== 'drone')
   const isDown = (k: CounterKey) => robbedKey === k || (raiding && phase.key === k && !!tellerTarget && tellerTarget.hp <= 0)
@@ -295,7 +351,7 @@ export default function Hall() {
       <Canvas shadows dpr={[1, 1.75]} camera={{ position: L.cam.pos, fov: L.cam.fov, near: 0.05 }} gl={{ antialias: false, powerPreference: 'high-performance' }} className="scene">
         <Suspense fallback={null}>
           <CameraRig pos={cam.pos} look={cam.look} fov={L.cam.fov} shake={shake} />
-          <World3D tier={bank.interior} name={bank.owner_name} />
+          <World3D tier={bank.interior} name={bank.owner_name} exitOpen={phase.t === 'escape' && phase.step === 1} />
 
           {KEYS.map((k) => {
             const big = k === 'installment'
@@ -325,7 +381,7 @@ export default function Hall() {
             <Reticle key={t.id} at={t.at} size={t.kind === 'guard' ? 0.7 : t.kind === 'teller' ? 0.55 : 0.5} />
           ))}
 
-          <Gun visible={raiding || phase.t === 'loot'} shot={shot} aim={aimAt} muzzle={muzzle} />
+          <Gun visible={raiding || phase.t === 'loot' || phase.t === 'escape'} shot={shot} aim={aimAt} muzzle={muzzle} />
 
           {phase.t === 'deposit' && pad && <DataCubeFlight from={camAhead([0.25, -0.45, -1.4])} to={v3.add(robotAt(phase.key), [0, 1.1, 0.4])} />}
           {phase.t === 'loot' && pad && (
@@ -338,6 +394,7 @@ export default function Hall() {
           )}
           {raiding && <pointLight position={[cam.pos[0], 5, cam.pos[2] - 3]} color="#ff1d48" intensity={7} distance={12} />}
           <Projector points={tagPoints} els={anchors} />
+          <CamGrab out={camInfo} />
           <Effects tier={bank.interior} alarm={raiding} />
         </Suspense>
       </Canvas>
@@ -374,7 +431,13 @@ export default function Hall() {
         </div>
       </div>
 
-      {raiding && <div className="alarm" />}
+      {(raiding || phase.t === 'escape') && <div className="alarm" />}
+      {fade && <div className="escape-fade" />}
+      <div className="dmg-layer" aria-hidden>
+        {dmgs.map((d) => (
+          <span key={d.id} className={`dmg num ${d.big ? 'big' : ''}`} style={{ left: d.x, top: d.y }}>-{d.v.toLocaleString('ko-KR')}</span>
+        ))}
+      </div>
       {hurt > 0 && raiding && <div className="hurt" key={hurt} />}
 
       <header className="hud-top">
@@ -425,6 +488,7 @@ export default function Hall() {
             </div>
           </div>
         )}
+        {phase.t === 'escape' && <p className="hint escape-hint">경보 발령! 출구로 탈출 중…</p>}
         {phase.t === 'talk' && <DialogueBox lines={phase.out.lines} onDone={endTalk} />}
       </div>
 

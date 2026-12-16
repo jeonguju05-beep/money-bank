@@ -1,6 +1,6 @@
 import { Settings2 } from 'lucide-react'
 import { Suspense, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Backdrop3D } from '../App'
 import { useBank } from '../bank'
 import { api, post, type Bank, type CounterKey } from '../lib/api'
@@ -20,6 +20,9 @@ const fmt = (v: string) => (v ? Number(v).toLocaleString('ko-KR') : '')
 export default function Entrance() {
   const { bank, setBank } = useBank()
   const navigate = useNavigate()
+  const location = useLocation()
+  // 은행을 털고 막 빠져나온 경우: 홀에서 넘겨준 탈취 내역
+  const escaped = (location.state as { escaped?: { amount: number; counter: string; item: string; total: number } } | null)?.escaped
   const saved = bank?.owner_name ?? ''
   const [setup, setSetup] = useState(!saved)
   const [name, setName] = useState(saved)
@@ -61,7 +64,7 @@ export default function Entrance() {
   }
 
   return (
-    <div className={`entrance ${warp ? 'warping' : ''}`}>
+    <div className={`entrance ${warp ? 'warping' : ''} ${escaped ? 'arrived' : ''}`}>
       <Suspense fallback={<div className="backdrop-fallback" />}><Backdrop3D tier={bank?.interior} name={bank?.owner_name} warp={warp} /></Suspense>
 
       {setup ? (
@@ -96,14 +99,21 @@ export default function Entrance() {
         <div className="entrance-card">
           <button className="icon-btn card-corner" onClick={() => setSetup(true)} aria-label="은행 설정" title="은행 이름·시작 잔액 수정"><Settings2 size={18} /></button>
           <span className="eyebrow-label">MONEY BANK</span>
+          {escaped && (
+            <div className="escaped" role="status">
+              <b>탈출 성공</b>
+              <p>{escaped.counter}에서 <strong className="num">{won(escaped.amount)}</strong>을 털어 빠져나왔어요.</p>
+            </div>
+          )}
           <div className="bank-name"><b>{saved}</b><span>은행</span></div>
-          <p className="tagline">총 자산 <b className="num">{won(bank?.total_balance ?? 0)}</b></p>
+          <p className="tagline">{escaped ? '남은 자산' : '총 자산'} <b className="num">{won(bank?.total_balance ?? 0)}</b></p>
           <p className="form-msg err" role="alert">{error}</p>
           <button className="g-btn primary wide" onClick={() => void enter()} disabled={warp}>금고 문 열고 입장</button>
           <Link to="/history" className="link-btn">가계부 바로 보기</Link>
         </div>
       )}
       {warp && <div className="warp-flash" />}
+      {escaped && <div className="arrive-flash" />}
     </div>
   )
 }
