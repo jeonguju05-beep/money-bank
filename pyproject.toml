@@ -3,9 +3,6 @@ name = "money"
 version = "0.1.0"
 description = "쓰는 돈을 은행 털기로 체감하게 만드는 가계부"
 readme = "README.md"
-authors = [
-    { name = "jeonguju", email = "jeonguju@naver.com" }
-]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.168.1",
