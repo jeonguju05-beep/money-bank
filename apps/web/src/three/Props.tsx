@@ -236,9 +236,9 @@ export function VaultDoor({ position, open, scale = 1 }: { position: V3; open: b
         <group position={[1.95, 0, 0]}>
           <mesh rotation-x={Math.PI / 2} castShadow><cylinderGeometry args={[1.95, 1.95, 0.42, 64]} /><meshStandardMaterial color="#4a4470" metalness={0.95} roughness={0.2} /></mesh>
           {[1.55, 1.05].map((r) => (
-            <mesh key={r} position-z={0.215}><ringGeometry args={[r - 0.04, r, 64]} /><meshStandardMaterial color="#8e86c4" metalness={1} roughness={0.15} /></mesh>
+            <mesh key={r} position-z={0.215}><ringGeometry args={[r - 0.04, r, 64]} /><meshStandardMaterial color="#6fd3e6" metalness={1} roughness={0.15} /></mesh>
           ))}
-          <mesh position-z={0.22}><ringGeometry args={[1.72, 1.76, 64]} /><meshBasicMaterial color="#a78bfa" toneMapped={false} /></mesh>
+          <mesh position-z={0.22}><ringGeometry args={[1.72, 1.76, 64]} /><meshBasicMaterial color="#36e6ff" toneMapped={false} /></mesh>
           <group ref={wheel} position-z={0.36}>
             {[0, 1, 2].map((i) => (
               <mesh key={i} rotation-z={(i * Math.PI) / 3}><boxGeometry args={[1.7, 0.1, 0.1]} /><meshStandardMaterial color="#e2ddff" metalness={1} roughness={0.12} /></mesh>
