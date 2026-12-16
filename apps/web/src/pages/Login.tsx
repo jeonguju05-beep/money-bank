@@ -19,7 +19,7 @@ export default function Login() {
       const { error } = await sb.auth.signInWithPassword({ email, password })
       if (error) setMsg({ ok: false, text: error.message.includes('Invalid') ? '이메일 또는 비밀번호가 맞지 않아요.' : error.message.includes('confirm') ? '메일함에서 인증 링크를 먼저 눌러주세요.' : error.message })
     } else {
-      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } })
+      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: `${window.location.origin}/` } })
       if (error) setMsg({ ok: false, text: error.message.includes('Password') ? '비밀번호는 6자 이상이어야 해요.' : error.message })
       else if (!data.session) setMsg({ ok: true, text: '인증 메일을 보냈어요. 메일의 링크를 누르면 바로 시작돼요.' })
     }
