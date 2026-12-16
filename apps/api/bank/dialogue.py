@@ -1,4 +1,4 @@
-"""은행원·경찰 대사. 큰돈일수록 반응이 커진다."""
+"""은행원봇·경찰봇 대사. 큰돈일수록 반응이 커진다."""
 
 import random
 
@@ -118,7 +118,7 @@ def robbery_lines(
     reason = tx.item or tx.category
     lines = [
         Line(speaker=f"{owner_name}님", text=f"전부 엎드려! {counter.name} 금고 열어! ({reason} 값이다!)"),
-        Line(speaker="경찰", text=random.choice(_POLICE_LINES[tier])),
+        Line(speaker="경찰봇", text=random.choice(_POLICE_LINES[tier])),
         Line(speaker=counter.teller_name, text=_teller_reaction(_PERSONA_ROBBERY_TELLER, _TELLER_LINES, counter, tier, "robbery", market)),
         Line(speaker=NARRATOR, text=f"{owner_name}님이 {counter.name}에서 {won(amount)}을 가져갔습니다."),
     ]

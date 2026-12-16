@@ -22,7 +22,7 @@ function Bars({ rows, label }: { rows: SeriesRow[]; label: (r: SeriesRow) => str
   const h = (v: number) => `${v ? Math.max(2, (v / max) * 100) : 0}%`
   return (
     <>
-      <div className="legend"><span><i style={{ background: 'var(--blue)' }} />입금</span><span><i style={{ background: 'var(--red)' }} />털림</span></div>
+      <div className="legend"><span><i style={{ background: 'var(--dep)' }} />입금</span><span><i style={{ background: 'var(--rob)' }} />털림</span></div>
       <div className="chart" role="img" aria-label="입금과 털린 돈 비교 막대그래프. 아래 표에 같은 값이 있어요.">
         {rows.map((r) => (
           <div className="col" key={label(r)} tabIndex={0}>
@@ -30,8 +30,8 @@ function Bars({ rows, label }: { rows: SeriesRow[]; label: (r: SeriesRow) => str
             <span className="xl">{label(r)}</span>
             <span className="tip">
               <b>{label(r)}</b>
-              <span><i style={{ background: 'var(--blue)' }} />입금 {won(r.deposited)}</span>
-              <span><i style={{ background: 'var(--red)' }} />털림 {won(r.robbed)}</span>
+              <span><i style={{ background: 'var(--dep)' }} />입금 {won(r.deposited)}</span>
+              <span><i style={{ background: 'var(--rob)' }} />털림 {won(r.robbed)}</span>
             </span>
           </div>
         ))}

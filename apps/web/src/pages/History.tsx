@@ -54,7 +54,7 @@ export default function History() {
 
       <h2 className="section-title">어디에 털렸나</h2>
       <section className="card">
-        {data.robbed_by_cat.length === 0 ? <p className="empty">이번 달은 한 번도 안 털렸어요 👏</p> : (
+        {data.robbed_by_cat.length === 0 ? <p className="empty">이번 달은 한 번도 안 털렸어요. 금고 보안 완벽.</p> : (
           <ul className="catbars">
             {data.robbed_by_cat.map(([cat, amt]) => (
               <li key={cat}>
@@ -77,7 +77,7 @@ export default function History() {
               const dep = r.kind === 'deposit'
               return (
                 <div className="tx" key={r.id}>
-                  <div className="ic" style={{ background: dep ? '#e8f3ff' : '#ffeeee', color: dep ? '#3182f6' : '#f04452' }}><Icon size={18} /></div>
+                  <div className={`ic ${dep ? 'dep' : 'rob'}`}><Icon size={18} /></div>
                   <div className="body"><b>{r.item || r.category}</b><span>{r.counter_name} · {r.category}</span></div>
                   <div className={`amt num ${dep ? 'plus' : 'minus'}`}>{signedWon(dep ? r.amount : -r.amount)}</div>
                   <button className="icon-btn del" aria-label="기록 지우기" onClick={() => void remove(r)}><Trash2 size={16} /></button>

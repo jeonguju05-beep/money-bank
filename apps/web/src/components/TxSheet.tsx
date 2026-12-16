@@ -2,6 +2,7 @@ import { Camera, ShieldAlert } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, type Counter, type Kind, type Receipt, type TxIn } from '../lib/api'
 import { won } from '../lib/format'
+import { droneCount } from '../game/layout'
 import { shrinkImage } from '../lib/image'
 import Sheet from './Sheet'
 
@@ -114,12 +115,12 @@ export default function TxSheet({ counter, initialKind, categories, today, onClo
           <input id="date" className="input" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
 
-        {vault && (
-          <p className="warn"><ShieldAlert size={18} style={{ flex: 'none' }} />적금 금고는 잠금장치 10개를 모두 부숴야 열려요. 중간에 포기하면 기록되지 않아요.</p>
+        {robbing && (
+          <p className="warn"><ShieldAlert size={18} style={{ flex: 'none' }} /><span>경찰봇 <b>{droneCount(value)}대</b> 출동 예정{vault ? ' · 금고봇 G-10의 장갑을 10번 맞혀야 열려요' : ''}. 큰돈일수록 경찰봇이 늘어나요. 작전을 취소하면 기록되지 않아요.</span></p>
         )}
         <p className="form-msg err" role="alert">{error}</p>
         <button className={`btn block ${robbing ? 'red' : ''}`} disabled={busy || !value}>
-          {value ? `${won(value)} ${robbing ? (vault ? '금고 부수러 가기' : '털기') : '입금하기'}` : robbing ? '털기' : '입금하기'}
+          {value ? `${won(value)} ${robbing ? '털기 작전 개시' : '입금하기'}` : robbing ? '털기 작전 개시' : '입금하기'}
         </button>
       </form>
     </Sheet>

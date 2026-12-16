@@ -11,9 +11,9 @@ class Counter:
 
 
 COUNTERS = [
-    Counter("investment", "투자 창구", "김투자"),
-    Counter("savings", "저축 창구", "이저축"),
-    Counter("installment", "적금 창구", "박적금"),
+    Counter("investment", "투자 창구", "투자봇 K-7"),
+    Counter("savings", "저축 창구", "저축봇 S-2"),
+    Counter("installment", "적금 창구", "금고봇 G-10"),
 ]
 COUNTER_BY_KEY = {c.key: c for c in COUNTERS}
 
