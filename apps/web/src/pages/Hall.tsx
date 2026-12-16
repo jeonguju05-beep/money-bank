@@ -77,14 +77,14 @@ function CameraRig({ pos, look, fov, shake }: { pos: V3; look: V3; fov: number; 
   const { camera } = useThree()
   const cur = useRef(new THREE.Vector3(...look))
   const kick = useRef(0)
-  useEffect(() => { if (shake) kick.current = 0.3 }, [shake])
+  useEffect(() => { if (shake) kick.current = 0.18 }, [shake])
   useFrame((_, dt) => {
     const k = 1 - Math.exp(-3 * dt)
     camera.position.lerp(new THREE.Vector3(...pos), k)
     cur.current.lerp(new THREE.Vector3(...look), k)
     if (kick.current > 0) {
       kick.current = Math.max(0, kick.current - dt)
-      const a = kick.current * 0.35
+      const a = kick.current * 0.16
       camera.position.add(new THREE.Vector3((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, 0))
     }
     camera.lookAt(cur.current)

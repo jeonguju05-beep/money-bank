@@ -1,8 +1,7 @@
 import { Float, Grid, MeshReflectorMaterial, Sparkles } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { Bloom, ChromaticAberration, EffectComposer, Glitch, Noise, Vignette } from '@react-three/postprocessing'
-import { GlitchMode } from 'postprocessing'
-import { useMemo, useRef } from 'react'
+import { Bloom, ChromaticAberration, EffectComposer, Noise, Vignette } from '@react-three/postprocessing'
+import { useMemo } from 'react'
 import * as THREE from 'three'
 import type { Interior } from '../lib/api'
 
@@ -65,10 +64,6 @@ function MainScreen({ name, tier, th }: { name: string; tier: Interior; th: Them
     g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])))
     g.strokeStyle = th.accent; g.lineWidth = 6; g.stroke()
   }), [name, tier, th])
-  const ref = useRef<THREE.MeshBasicMaterial>(null)
-  useFrame(() => {
-    if (ref.current && tier === 'low') ref.current.opacity = Math.random() > 0.97 ? 0.4 : 0.9
-  })
   return (
     <group position={[0, 5.05, -6.05]}>
       <mesh position-z={-0.05}>
@@ -77,7 +72,7 @@ function MainScreen({ name, tier, th }: { name: string; tier: Interior; th: Them
       </mesh>
       <mesh>
         <planeGeometry args={[11, 2.47]} />
-        <meshBasicMaterial ref={ref} map={tex} toneMapped={false} transparent opacity={0.92} color="#d8d4ff" />
+        <meshBasicMaterial map={tex} toneMapped={false} transparent opacity={tier === 'low' ? 0.7 : 0.92} color="#d8d4ff" />
       </mesh>
     </group>
   )
@@ -130,11 +125,6 @@ function Pillar({ x, z, th }: { x: number; z: number; th: Theme }) {
 
 /** 천장 조명 바 (절전 모드면 깜빡) */
 function CeilingLights({ th, low }: { th: Theme; low: boolean }) {
-  const mats = useRef<THREE.MeshBasicMaterial[]>([])
-  useFrame(() => {
-    if (!low) return
-    mats.current.forEach((m, i) => { if (m && i % 2 && Math.random() > 0.985) m.opacity = m.opacity > 0.5 ? 0.15 : 1 })
-  })
   const xs = [-9, -5.4, -1.8, 1.8, 5.4, 9]
   return (
     <group>
@@ -145,7 +135,7 @@ function CeilingLights({ th, low }: { th: Theme; low: boolean }) {
       {xs.map((x, i) => (
         <mesh key={x} position={[x, 8.1, 1]}>
           <boxGeometry args={[0.16, 0.05, 16]} />
-          <meshBasicMaterial ref={(m) => { if (m) mats.current[i] = m }} color={i % 2 ? th.accent2 : '#e9e6ff'} toneMapped={false} transparent opacity={1} />
+          <meshBasicMaterial color={i % 2 ? th.accent2 : '#e9e6ff'} toneMapped={false} transparent opacity={low && i % 2 ? 0.15 : 1} />
         </mesh>
       ))}
     </group>
@@ -254,7 +244,7 @@ export function World3D({ tier, name = '' }: { tier: Interior; name?: string }) 
   )
 }
 
-/** 후처리: 빛 번짐(블룸), 비네트. 절전 모드는 노이즈·글리치, 강도 작전 중엔 색수차. */
+/** 후처리: 빛 번짐(블룸), 비네트. 절전 모드는 옅은 노이즈, 강도 작전 중엔 약한 색수차. */
 export function Effects({ tier, alarm }: { tier: Interior; alarm?: boolean }) {
   const offset = useMemo(() => new THREE.Vector2(0.0011, 0.0007), [])
   const fx = [
@@ -262,8 +252,8 @@ export function Effects({ tier, alarm }: { tier: Interior; alarm?: boolean }) {
     <Vignette key="v" darkness={0.6} offset={0.28} />,
   ]
   if (tier === 'low') {
-    fx.push(<Noise key="n" opacity={0.06} />)
-    fx.push(<Glitch key="g" delay={new THREE.Vector2(5, 10)} duration={new THREE.Vector2(0.1, 0.25)} strength={new THREE.Vector2(0.04, 0.1)} mode={GlitchMode.SPORADIC} />)
+    // 절전 모드는 화면을 흔들지 않고 살짝 거친 질감만
+    fx.push(<Noise key="n" opacity={0.035} />)
   }
   if (alarm) fx.push(<ChromaticAberration key="c" offset={offset} radialModulation={false} modulationOffset={0} />)
   return <EffectComposer multisampling={0}>{fx}</EffectComposer>
