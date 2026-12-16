@@ -32,7 +32,7 @@ export default function Login() {
       <form className="auth glass" onSubmit={submit}>
                 <span className="eyebrow-label">MONEY BANK</span>
         <h1>{mode === 'in' ? <>다시 오셨네요.<br />금고 문을 열어드릴게요.</> : <>가상공간에<br />나만의 은행을 세우세요.</>}</h1>
-        <p className="lead">숫자로 흘러가는 돈, 이제 은행을 털어야만 쓸 수 있어요.</p>
+        <p className="lead">당신의 금고를 지키세요!</p>
         <div className="field">
           <label htmlFor="email">이메일</label>
           <input id="email" className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
