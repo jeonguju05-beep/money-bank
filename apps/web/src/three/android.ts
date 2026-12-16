@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
 /**
  * 만화풍 로봇 뼈대(RobotExpressive)에 매끈한 흰색 안드로이드 부품을 붙인다.
@@ -83,6 +84,39 @@ export function buildAndroid(obj: THREE.Object3D, armor: boolean): Android {
   }
   const wpos = (n: string) => B(n).getWorldPosition(new THREE.Vector3())
 
+  /** 손: 둥근 손바닥 + 마디가 이어진 세 손가락과 엄지 */
+  function hand(s: string, W: THREE.Vector3) {
+    // 원래 만화 손이 너무 커서 손목 기준으로 줄여서 만든다
+    const K = 0.6
+    const at = (n: string) => W.clone().lerp(wpos(n), K)
+    const fingers = [['Index', 'Index2'], ['Middle1', 'Middle2'], ['Ring1', 'Ring2']].map(([a, b]) => [at(a + s), at(b + s)])
+    const base = fingers.reduce((v, [p]) => v.add(p), new THREE.Vector3()).multiplyScalar(1 / 3)
+    // 손바닥 좌표축: y=손목→손가락, x=검지→약지, z=손등 방향
+    const y = base.clone().sub(W)
+    const len = y.length()
+    y.normalize()
+    const x = fingers[0][0].clone().sub(fingers[2][0])
+    x.addScaledVector(y, -x.dot(y)).normalize()
+    const z = new THREE.Vector3().crossVectors(x, y).normalize()
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z))
+    const width = fingers[0][0].distanceTo(fingers[2][0]) + 0.09
+    const palm = new THREE.Mesh(new RoundedBoxGeometry(width, len + 0.06, 0.1, 3, 0.04), mats.Main)
+    attach('Palm2' + s, palm, W.clone().lerp(base, 0.5), q)
+    for (const [i, [p, m]] of fingers.entries()) {
+      const bone = (['Index', 'Middle1', 'Ring1'][i]) + s
+      const tip = m.clone().add(m.clone().sub(p).multiplyScalar(0.85))
+      ball(bone, p, 0.04, mats.Black, 12)
+      limb(bone, p, m, 0.036, mats.Grey)
+      ball((['Index2', 'Middle2', 'Ring2'][i]) + s, m, 0.033, mats.Black, 12)
+      limb((['Index2', 'Middle2', 'Ring2'][i]) + s, m, tip, 0.032, mats.Main)
+    }
+    const T1 = at('Thumb' + s), T2 = at('Thumb2' + s)
+    const Tt = T2.clone().add(T2.clone().sub(T1).multiplyScalar(0.8))
+    ball('Thumb' + s, T1, 0.042, mats.Black, 12)
+    limb('Thumb' + s, T1, T2, 0.038, mats.Grey)
+    limb('Thumb2' + s, T2, Tt, 0.034, mats.Main)
+  }
+
   // ---------- 머리 ----------
   const HC: V = [0, 3.45, 0.04]
   ball('Head', HC, [0.4, 0.52, 0.45], mats.Main, 40)
@@ -121,22 +155,14 @@ export function buildAndroid(obj: THREE.Object3D, armor: boolean): Android {
   // ---------- 팔 ----------
   for (const s of ['L', 'R']) {
     const S = wpos('UpperArm' + s), E = wpos('LowerArm' + s), W = wpos('Palm2' + s)
-    const Wr = E.clone().lerp(W, 0.82)
     ball('Shoulder' + s, S.clone().add(new THREE.Vector3(0, 0.03, 0)), 0.25, mats.Main)
     ball('UpperArm' + s, S, 0.17, mats.Black)
     limb('UpperArm' + s, S, E, 0.15, mats.Main)
     ball('LowerArm' + s, E, 0.13, mats.Black)
-    limb('LowerArm' + s, E, Wr, 0.135, mats.Main)
-    ball('LowerArm' + s, Wr, 0.09, mats.Black)
-    // 손바닥 + 손가락 마디
-    const dir = W.clone().sub(E).normalize()
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.09), mats.Grey)
-    attach('Palm2' + s, palm, Wr.clone().addScaledVector(dir, 0.14), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir))
-    for (const [a, b] of [['Middle1', 'Middle2'], ['Index', 'Index2'], ['Ring1', 'Ring2'], ['Thumb', 'Thumb2']]) {
-      const A = wpos(a + s), Bp = wpos(b + s)
-      limb(a + s, A, Bp, 0.035, mats.Black)
-      limb(b + s, Bp, Bp.clone().add(Bp.clone().sub(A).multiplyScalar(0.9)), 0.032, mats.Grey)
-    }
+    // 아래팔은 손목 조금 앞까지, 손목은 검은 관절
+    limb('LowerArm' + s, E, E.clone().lerp(W, 0.9), 0.13, mats.Main)
+    ball('Palm2' + s, W, 0.085, mats.Black)
+    hand(s, W)
   }
 
   // ---------- 다리 ----------
