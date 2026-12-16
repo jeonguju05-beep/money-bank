@@ -113,12 +113,14 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
           </div>
           {robbing && fixed.length > 0 && (
             <>
-              <span className="chip-group-label">고정비 · 총격 없이 조용히 빠져나가요</span>
-              <div className="chips fixed" style={{ marginBottom: 0 }}>
-                {fixed.map((c) => (
-                  <button type="button" key={c} className={`chip ${c === category ? 'on' : ''}`} onClick={() => setCategory(c)}>{c}</button>
-                ))}
-              </div>
+              <label className="chip-group-label" htmlFor="fixed">고정비 · 총격 없이 조용히 빠져나가요</label>
+              <select
+                id="fixed" className={`input select ${bill ? 'on' : ''}`} value={bill ? category : ''}
+                onChange={(e) => setCategory(e.target.value || categories.robbery[0])}
+              >
+                <option value="">고정비를 골라주세요 (월세·가스비·전기비…)</option>
+                {fixed.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
             </>
           )}
         </div>
@@ -134,7 +136,7 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
           <p className="warn"><ShieldAlert size={18} style={{ flex: 'none' }} /><span>경찰봇 <b>{droneCount(value)}대</b> 출동 예정{vault ? ' · 금고봇 G-10의 장갑을 10번 맞혀야 열려요' : ''}. 큰돈일수록 경찰봇이 늘어나요. 작전을 취소하면 기록되지 않아요.</span></p>
         )}
         <p className="form-msg err" role="alert">{error}</p>
-        <button className={`btn block ${robbing ? 'red' : ''}`} disabled={busy || !value}>
+        <button className={`btn block ${bill ? 'bill' : robbing ? 'red' : ''}`} disabled={busy || !value}>
           {(value ? `${won(value)} ` : '') + (bill ? `${category} 보내기` : robbing ? '털기 작전 개시' : '입금하기')}
         </button>
       </form>

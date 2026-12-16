@@ -393,3 +393,10 @@ table.t tr:last-child td { border-bottom: 0; }
 .pf-strip b { font-size: 15px; }
 .pf-strip i { font-style: normal; font-size: 13px; font-weight: 700; }
 .pf-strip em { font-style: normal; font-size: 13px; color: var(--muted, #a39fc0); }
+
+.input.select { width: 100%; appearance: none; cursor: pointer; padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238fdcff' stroke-width='2'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center; }
+.input.select option { background: #120c26; color: #f0eeff; }
+.input.select.on { border-color: #8fdcff; color: #d8f1ff; box-shadow: 0 0 0 3px rgba(143, 220, 255, .15); }
+.btn.bill { background: #8fdcff; color: #04121c; }
