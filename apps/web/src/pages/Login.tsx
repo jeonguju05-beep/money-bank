@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { supabase } from '../lib/api'
-import { BrandMark } from '../components/TopBar'
+import { Suspense } from 'react'
+import { Backdrop3D } from '../App'
 
 export default function Login() {
   const [mode, setMode] = useState<'in' | 'up'>('in')
@@ -27,10 +28,10 @@ export default function Login() {
 
   return (
     <div className="center-screen">
+      <Suspense fallback={<div className="backdrop-fallback" />}><Backdrop3D /></Suspense>
       <form className="auth glass" onSubmit={submit}>
-        <BrandMark />
-        <div className="sign-eyebrow">VIRTUAL BANK · LOGIN</div>
-        <h1>{mode === 'in' ? <>접속 신호 확인.<br />금고 시스템에 로그인하세요.</> : <>가상공간에<br />나만의 은행을 세우세요.</>}</h1>
+                <span className="eyebrow-label">MONEY BANK</span>
+        <h1>{mode === 'in' ? <>다시 오셨네요.<br />금고 문을 열어드릴게요.</> : <>가상공간에<br />나만의 은행을 세우세요.</>}</h1>
         <p className="lead">숫자로 흘러가는 돈, 이제 은행을 털어야만 쓸 수 있어요.</p>
         <div className="field">
           <label htmlFor="email">이메일</label>
@@ -41,7 +42,7 @@ export default function Login() {
           <input id="pw" className="input" type="password" minLength={6} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         <p className={`form-msg ${msg ? (msg.ok ? 'ok' : 'err') : ''}`} role="status">{msg?.text}</p>
-        <button className="g-btn cyan wide" disabled={busy}>{mode === 'in' ? '로그인' : '가입하기'}</button>
+        <button className="g-btn primary wide" disabled={busy}>{mode === 'in' ? '로그인' : '가입하기'}</button>
         <p style={{ textAlign: 'center', marginTop: 18 }}>
           <span className="muted">{mode === 'in' ? '처음이신가요? ' : '이미 계정이 있나요? '}</span>
           <button type="button" className="link-btn" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setMsg(null) }}>

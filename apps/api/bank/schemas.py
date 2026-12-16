@@ -10,6 +10,18 @@ class OwnerIn(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=OWNER_NAME_MAX)]
 
 
+class OpeningIn(BaseModel):
+    investment: int = Field(default=0, ge=0, le=MAX_AMOUNT)
+    savings: int = Field(default=0, ge=0, le=MAX_AMOUNT)
+    installment: int = Field(default=0, ge=0, le=MAX_AMOUNT)
+
+
+class SetupIn(BaseModel):
+    """처음 은행을 열 때: 은행 이름 + 지금 갖고 있는 창구별 잔액"""
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=OWNER_NAME_MAX)]
+    balances: OpeningIn = OpeningIn()
+
+
 class TxIn(BaseModel):
     amount: int = Field(gt=0, le=MAX_AMOUNT)
     category: str = "기타"

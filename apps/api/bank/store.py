@@ -15,11 +15,15 @@ import httpx
 from bank.ledger import Tx
 
 TIMEOUT = 10
+# 창구 키 → profiles 테이블의 시작 잔액 컬럼
+OPENING_COLS = {"investment": "opening_investment", "savings": "opening_savings", "installment": "opening_installment"}
 
 
 class Store(Protocol):
     def get_owner_name(self) -> str: ...
     def set_owner_name(self, name: str) -> str: ...
+    def get_opening(self) -> dict[str, int]: ...
+    def setup(self, name: str, opening: dict[str, int]) -> None: ...
     def list_txs(self) -> list[Tx]: ...
     def insert_tx(self, counter_key: str, kind: str, amount: int, category: str, item: str, occurred_on: date) -> Tx: ...
     def delete_tx(self, tx_id: int) -> bool: ...
@@ -71,6 +75,25 @@ class SupabaseStore:
             r.raise_for_status()
         return name
 
+    def get_opening(self) -> dict[str, int]:
+        with self._client() as c:
+            r = c.get("/profiles", params={"select": ",".join(OPENING_COLS.values()), "user_id": f"eq.{self.user_id}"})
+            r.raise_for_status()
+            rows = r.json()
+        row = rows[0] if rows else {}
+        return {k: int(row.get(col) or 0) for k, col in OPENING_COLS.items()}
+
+    def setup(self, name: str, opening: dict[str, int]) -> None:
+        body = {"user_id": self.user_id, "owner_name": name} | {col: int(opening.get(k, 0)) for k, col in OPENING_COLS.items()}
+        with self._client() as c:
+            r = c.post(
+                "/profiles",
+                params={"on_conflict": "user_id"},
+                headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+                json=body,
+            )
+            r.raise_for_status()
+
     def list_txs(self) -> list[Tx]:
         rows: list[dict] = []
         page = 1000
@@ -115,6 +138,7 @@ class SupabaseStore:
 class MemoryStore:
     def __init__(self) -> None:
         self.owner_name = ""
+        self.opening: dict[str, int] = {}
         self.txs: list[Tx] = []
         self._ids = count(1)
 
@@ -124,6 +148,13 @@ class MemoryStore:
     def set_owner_name(self, name: str) -> str:
         self.owner_name = name
         return name
+
+    def get_opening(self) -> dict[str, int]:
+        return dict(self.opening)
+
+    def setup(self, name: str, opening: dict[str, int]) -> None:
+        self.owner_name = name
+        self.opening = dict(opening)
 
     def list_txs(self) -> list[Tx]:
         return list(self.txs)

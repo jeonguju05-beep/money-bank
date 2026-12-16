@@ -10,6 +10,8 @@ export interface Totals { deposited: number; robbed: number; net: number }
 export interface Bank {
   owner_name: string
   counters: Counter[]
+  /** 처음 설정한 창구별 시작 잔액 */
+  opening?: Partial<Record<CounterKey, number>>
   month: Totals
   total_balance: number
   interior: Interior

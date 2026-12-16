@@ -88,15 +88,16 @@ def validate(kind: str, amount: int, category: str) -> None:
         raise LedgerError(f"알 수 없는 분류입니다: {category}")
 
 
-def balances(txs: list[Tx]) -> dict[str, int]:
-    out = {c.key: 0 for c in COUNTERS}
+def balances(txs: list[Tx], opening: dict[str, int] | None = None) -> dict[str, int]:
+    """창구별 잔액 = 처음 설정한 시작 잔액 + 입금 − 털림"""
+    out = {c.key: (opening or {}).get(c.key, 0) for c in COUNTERS}
     for t in txs:
         out[t.counter_key] = out.get(t.counter_key, 0) + t.signed
     return out
 
 
-def total_balance(txs: list[Tx]) -> int:
-    return sum(balances(txs).values())
+def total_balance(txs: list[Tx], opening: dict[str, int] | None = None) -> int:
+    return sum(balances(txs, opening).values())
 
 
 def interior(total: int) -> str:

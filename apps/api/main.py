@@ -11,7 +11,7 @@ from bank import dialogue, ledger, ocr
 from bank.config import COUNTER_BY_KEY, COUNTERS, DEPOSIT_CATEGORIES, ROBBERY_CATEGORIES
 from bank.ledger import Month
 from bank.market import CachedQuote
-from bank.schemas import OwnerIn, TxIn, TxOut
+from bank.schemas import OwnerIn, SetupIn, TxIn, TxOut
 from bank.store import Store, SupabaseStore
 
 
@@ -78,13 +78,15 @@ def health() -> dict:
 @app.get("/api/bank")
 def bank(store: Store = Depends(get_store)) -> dict:
     txs = store.list_txs()
-    bal = ledger.balances(txs)
+    opening = store.get_opening()
+    bal = ledger.balances(txs, opening)
     total = sum(bal.values())
     return {
         "owner_name": store.get_owner_name(),
         "counters": [{"key": c.key, "name": c.name, "teller_name": c.teller_name, "balance": bal[c.key]} for c in COUNTERS],
         "month": ledger.month_totals(txs),
         "total_balance": total,
+        "opening": opening,
         "interior": ledger.interior(total),
         "today": date.today().isoformat(),
         "categories": {"deposit": DEPOSIT_CATEGORIES, "robbery": ROBBERY_CATEGORIES},
@@ -94,6 +96,14 @@ def bank(store: Store = Depends(get_store)) -> dict:
 @app.post("/api/owner")
 def update_owner(body: OwnerIn, store: Store = Depends(get_store)) -> dict:
     return {"owner_name": store.set_owner_name(body.name)}
+
+
+@app.post("/api/setup")
+def setup(body: SetupIn, store: Store = Depends(get_store)) -> dict:
+    """은행 개점: 이름과 지금 갖고 있는 창구별 잔액을 정한다. 이 잔액은 입금 통계에 잡히지 않는다."""
+    opening = body.balances.model_dump()
+    store.setup(body.name, opening)
+    return {"owner_name": body.name, "opening": opening}
 
 
 @app.post("/api/counters/{key}/{kind}")
@@ -106,11 +116,12 @@ def transact(key: str, kind: str, body: TxIn, request: Request, store: Store = D
     except ledger.LedgerError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    before = ledger.interior(ledger.total_balance(store.list_txs()))
+    opening = store.get_opening()
+    before = ledger.interior(ledger.total_balance(store.list_txs(), opening))
     tx = store.insert_tx(key, kind, body.amount, body.category, body.item, body.occurred_on or date.today())
     txs = store.list_txs()
-    bal = ledger.balances(txs)[key]
-    total = ledger.total_balance(txs)
+    bal = ledger.balances(txs, opening)[key]
+    total = ledger.total_balance(txs, opening)
     after = ledger.interior(total)
 
     market = None

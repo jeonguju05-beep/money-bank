@@ -70,3 +70,23 @@ def test_ocr_rejects_bad_input(client):
     assert client.post("/api/ocr/receipt", content=b"hi", headers={"content-type": "text/plain"}).status_code == 415
     assert client.post("/api/ocr/receipt", content=b"", headers={"content-type": "image/png"}).status_code == 422
     assert client.post("/api/ocr/receipt", content=b"nope", headers={"content-type": "image/png"}).status_code == 422
+
+
+def test_setup_opening_balances_count_in_balance_not_in_stats(client):
+    r = client.post("/api/setup", json={"name": " 지니 ", "balances": {"investment": 1_000_000, "savings": 500_000}})
+    assert r.status_code == 200
+    assert r.json()["owner_name"] == "지니"
+    bank = client.get("/api/bank").json()
+    bal = {c["key"]: c["balance"] for c in bank["counters"]}
+    assert bal == {"investment": 1_000_000, "savings": 500_000, "installment": 0}
+    assert bank["total_balance"] == 1_500_000
+    assert bank["month"]["deposited"] == 0  # 시작 잔액은 입금으로 잡히지 않는다
+
+    out = client.post("/api/counters/savings/robbery", json={"amount": 20_000, "category": "식비"}).json()
+    assert out["balance"] == 480_000
+    assert out["total_balance"] == 1_480_000
+
+
+def test_setup_rejects_negative_and_blank(client):
+    assert client.post("/api/setup", json={"name": "a", "balances": {"savings": -1}}).status_code == 422
+    assert client.post("/api/setup", json={"name": "  "}).status_code == 422

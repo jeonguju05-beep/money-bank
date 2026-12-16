@@ -2,7 +2,7 @@ import { Camera, ShieldAlert } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, type Counter, type Kind, type Receipt, type TxIn } from '../lib/api'
 import { won } from '../lib/format'
-import { droneCount } from '../game/layout'
+import { droneCount } from '../three/layout'
 import { shrinkImage } from '../lib/image'
 import Sheet from './Sheet'
 

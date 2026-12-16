@@ -3,6 +3,10 @@
 create table if not exists public.profiles (
   user_id    uuid primary key references auth.users (id) on delete cascade,
   owner_name text not null check (char_length(owner_name) between 1 and 20),
+  -- 처음 은행을 열 때 정한 창구별 시작 잔액 (입금 통계에는 잡히지 않는다)
+  opening_investment  bigint not null default 0 check (opening_investment >= 0),
+  opening_savings     bigint not null default 0 check (opening_savings >= 0),
+  opening_installment bigint not null default 0 check (opening_installment >= 0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

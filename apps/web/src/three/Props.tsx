@@ -1,0 +1,360 @@
+import { Billboard, Line } from '@react-three/drei'
+import { createPortal, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import { canvasTex, FONT } from './World3D'
+import * as THREE from 'three'
+
+type V3 = [number, number, number]
+
+/** 창구 부스: 데스크 + 칸막이 + 뒤쪽 조명 패널 (로봇 실루엣이 배경에서 또렷하게 보이도록) */
+export function CounterDesk({ position, width, color, no, label, active, onClick }: {
+  position: V3; width: number; color: string; no: string; label: string; active?: boolean; onClick?: () => void
+}) {
+  const back = useMemo(() => canvasTex(256, 256, (g) => {
+    const gr = g.createRadialGradient(128, 110, 10, 128, 128, 150)
+    gr.addColorStop(0, color + 'aa')
+    gr.addColorStop(0.55, color + '33')
+    gr.addColorStop(1, color + '00')
+    g.fillStyle = gr
+    g.fillRect(0, 0, 256, 256)
+  }), [color])
+  const front = useMemo(() => canvasTex(512, 160, (g) => {
+    g.fillStyle = '#100b2a'
+    g.fillRect(0, 0, 512, 160)
+    g.fillStyle = color
+    g.font = `800 76px ${FONT}`
+    g.fillText(no, 28, 104)
+    g.fillStyle = 'rgba(255,255,255,0.9)'
+    g.font = `700 54px ${FONT}`
+    g.fillText(label, 150, 100)
+  }), [color, no, label])
+  const edge = useRef<THREE.MeshBasicMaterial>(null)
+  useFrame(({ clock }) => { if (edge.current) edge.current.opacity = active ? 0.75 + Math.sin(clock.elapsedTime * 5) * 0.25 : 0.7 })
+  const w = width
+  return (
+    <group
+      position={position}
+      onClick={(e) => { e.stopPropagation(); onClick?.() }}
+      onPointerOver={() => { if (onClick) document.body.style.cursor = 'pointer' }}
+      onPointerOut={() => { document.body.style.cursor = '' }}
+    >
+      {/* 로봇이 서는 단 */}
+      <mesh position={[0, 0.225, -0.3]} receiveShadow><boxGeometry args={[w - 0.2, 0.45, 1.3]} /><meshStandardMaterial color="#140f30" metalness={0.7} roughness={0.4} /></mesh>
+      {/* 뒤쪽 조명 패널 */}
+      <mesh position={[0, 1.95, -1.05]}><planeGeometry args={[w - 0.3, 2.9]} /><meshStandardMaterial color="#0d0a24" metalness={0.5} roughness={0.5} /></mesh>
+      <mesh position={[0, 1.95, -1.04]}><planeGeometry args={[w - 0.3, 2.9]} /><meshBasicMaterial map={back} transparent toneMapped={false} depthWrite={false} opacity={active ? 0.9 : 0.6} /></mesh>
+      {/* 칸막이 기둥 */}
+      {[-1, 1].map((sx) => (
+        <group key={sx} position={[sx * (w / 2), 0, 0]}>
+          <mesh position={[0, 1.7, -0.3]} castShadow><boxGeometry args={[0.1, 3.4, 1.0]} /><meshStandardMaterial color="#1a1440" metalness={0.8} roughness={0.3} /></mesh>
+          <mesh position={[0, 1.7, 0.21]}><boxGeometry args={[0.03, 3.3, 0.02]} /><meshBasicMaterial color={color} toneMapped={false} /></mesh>
+        </group>
+      ))}
+      {/* 상단 간판 띠 */}
+      <mesh position={[0, 3.45, -0.3]}><boxGeometry args={[w + 0.1, 0.14, 1.0]} /><meshStandardMaterial color="#1a1440" metalness={0.8} roughness={0.3} /></mesh>
+      <mesh position={[0, 3.45, 0.205]}><planeGeometry args={[w + 0.1, 0.04]} /><meshBasicMaterial color={color} toneMapped={false} /></mesh>
+      {/* 데스크 */}
+      <mesh position={[0, 0.41, 0.95]} castShadow receiveShadow><boxGeometry args={[w - 0.16, 0.82, 0.6]} /><meshStandardMaterial color="#18123a" metalness={0.6} roughness={0.35} /></mesh>
+      <mesh position={[0, 0.845, 0.92]} castShadow><boxGeometry args={[w - 0.1, 0.05, 0.8]} /><meshStandardMaterial color="#d9d4ff" metalness={0.9} roughness={0.15} /></mesh>
+      <mesh position={[0, 0.815, 1.325]}><boxGeometry args={[w - 0.1, 0.02, 0.02]} /><meshBasicMaterial ref={edge} color={color} toneMapped={false} transparent /></mesh>
+      <mesh position={[0, 0.43, 1.256]}><planeGeometry args={[Math.min(1.9, w * 0.62), Math.min(1.9, w * 0.62) * 0.3125]} /><meshBasicMaterial map={front} toneMapped={false} color="#e6e2ff" /></mesh>
+      {/* 데스크 위 홀로 모니터 */}
+      <mesh position={[w * 0.3, 1.1, 0.95]} rotation={[-0.15, -0.35, 0]}><planeGeometry args={[0.5, 0.32]} /><meshBasicMaterial color={color} transparent opacity={0.25} toneMapped={false} side={THREE.DoubleSide} depthWrite={false} /></mesh>
+      {/* 로봇 정면 조명 */}
+      <pointLight position={[0, 2.6, 1.9]} color="#f3f0ff" intensity={active ? 7 : 4.5} distance={5} />
+    </group>
+  )
+}
+
+/** 1인칭 레이저 총. 카메라에 붙어 화면 오른쪽 아래에 보인다. */
+export function Gun({ visible, shot, aim, muzzle }: { visible: boolean; shot: number; aim: V3 | null; muzzle: React.RefObject<THREE.Object3D | null> }) {
+  const { camera, scene } = useThree()
+  useEffect(() => {
+    scene.add(camera)
+    return () => { scene.remove(camera) }
+  }, [camera, scene])
+  const g = useRef<THREE.Group>(null)
+  const flash = useRef<THREE.Mesh>(null)
+  const light = useRef<THREE.PointLight>(null)
+  const kick = useRef(0)
+  const show = useRef(0)
+  const q = useRef(new THREE.Quaternion())
+  useEffect(() => { if (shot) kick.current = 1 }, [shot])
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), t: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), r: new THREE.Quaternion(), e: new THREE.Euler() }), [])
+  useFrame((_, dt) => {
+    const o = g.current
+    if (!o) return
+    show.current = THREE.MathUtils.damp(show.current, visible ? 1 : 0, 9, dt)
+    kick.current = Math.max(0, kick.current - dt * 6)
+    o.visible = show.current > 0.02
+    o.scale.setScalar(0.42)
+    o.position.set(0.19, -0.135 - (1 - show.current) * 0.3, -0.62 + kick.current * 0.05)
+    // 조준: 카메라 좌표계에서 목표를 바라본다
+    if (aim) tmp.t.set(...aim)
+    else camera.localToWorld(tmp.t.set(-0.15, 0.05, -20))
+    camera.worldToLocal(tmp.t)
+    tmp.m.lookAt(o.position, tmp.t, tmp.up)
+    tmp.r.setFromRotationMatrix(tmp.m)
+    q.current.slerp(tmp.r, 1 - Math.exp(-14 * dt))
+    o.quaternion.copy(q.current).multiply(tmp.r.setFromEuler(tmp.e.set(kick.current * 0.35, 0, 0)))
+    const on = kick.current > 0.72
+    if (flash.current) { flash.current.visible = on; flash.current.rotation.z = Math.random() * Math.PI }
+    if (light.current) light.current.intensity = on ? 6 : 0
+  })
+  const body = <meshStandardMaterial color="#1f1a3c" metalness={0.85} roughness={0.3} />
+  return createPortal(
+    <group ref={g}>
+      <mesh position={[0, 0, -0.18]}><boxGeometry args={[0.1, 0.12, 0.42]} />{body}</mesh>
+      <mesh position={[0, 0.075, -0.2]}><boxGeometry args={[0.07, 0.035, 0.34]} /><meshStandardMaterial color="#383066" metalness={0.9} roughness={0.2} /></mesh>
+      <mesh position={[0, 0.015, -0.48]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.028, 0.034, 0.22, 20]} /><meshStandardMaterial color="#cfcaf0" metalness={1} roughness={0.15} /></mesh>
+      <mesh position={[0, 0.015, -0.58]}><torusGeometry args={[0.034, 0.008, 8, 24]} /><meshBasicMaterial color="#ff4fd8" toneMapped={false} /></mesh>
+      <mesh position={[0.051, 0.01, -0.2]}><boxGeometry args={[0.004, 0.018, 0.3]} /><meshBasicMaterial color="#ff4fd8" toneMapped={false} /></mesh>
+      <mesh position={[-0.051, 0.01, -0.2]}><boxGeometry args={[0.004, 0.018, 0.3]} /><meshBasicMaterial color="#ff4fd8" toneMapped={false} /></mesh>
+      <mesh position={[0, -0.13, 0.0]} rotation-x={-0.28}><boxGeometry args={[0.075, 0.2, 0.1]} />{body}</mesh>
+      <mesh position={[0, -0.035, 0.06]}><boxGeometry args={[0.06, 0.045, 0.1]} /><meshBasicMaterial color="#38bdf8" toneMapped={false} /></mesh>
+      <object3D ref={muzzle} position={[0, 0.015, -0.62]} />
+      <mesh ref={flash} position={[0, 0.015, -0.66]} visible={false}>
+        <planeGeometry args={[0.32, 0.32]} />
+        <meshBasicMaterial map={FLASH()} color="#ff9be8" transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <pointLight ref={light} position={[0, 0.05, -0.7]} color="#ff7be0" intensity={0} distance={3} />
+    </group>,
+    camera,
+  )
+}
+
+let flashTex: THREE.Texture | null = null
+function FLASH() {
+  flashTex ??= canvasTex(128, 128, (g) => {
+    const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62)
+    gr.addColorStop(0, 'rgba(255,255,255,1)')
+    gr.addColorStop(0.3, 'rgba(255,120,220,0.8)')
+    gr.addColorStop(1, 'rgba(255,0,150,0)')
+    g.fillStyle = gr
+    g.beginPath()
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, r = i % 2 ? 26 : 62
+      g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r)
+    }
+    g.fill()
+  })
+  return flashTex
+}
+
+/** 경찰봇 드론 */
+export function Drone({ slot, down, delay = 0, onClick }: { slot: V3; down: boolean; delay?: number; onClick?: (e: ThreeEvent<MouseEvent>) => void }) {
+  const g = useRef<THREE.Group>(null)
+  const rotors = useRef<THREE.Group>(null)
+  const sirenR = useRef<THREE.MeshBasicMaterial>(null)
+  const sirenB = useRef<THREE.MeshBasicMaterial>(null)
+  const state = useRef({ t: -delay, vy: 0, spin: 0 })
+  useFrame(({ clock }, dt) => {
+    const o = g.current
+    if (!o) return
+    const s = state.current
+    s.t += dt
+    if (!down) {
+      const k = Math.min(1, Math.max(0, s.t / 0.9))
+      const e = 1 - Math.pow(1 - k, 3)
+      o.position.set(slot[0], THREE.MathUtils.lerp(slot[1] + 7, slot[1], e) + Math.sin(clock.elapsedTime * 2.2 + slot[0]) * 0.12, slot[2])
+      o.rotation.z = Math.sin(clock.elapsedTime * 1.7) * 0.08
+    } else if (o.position.y > -2) {
+      s.vy -= 14 * dt
+      o.position.y += s.vy * dt
+      o.position.x += dt * 0.8
+      o.rotation.x += dt * 6
+      o.rotation.z += dt * 4
+    }
+    if (rotors.current) rotors.current.children.forEach((r) => (r.rotation.y += dt * 40))
+    const on = Math.floor(clock.elapsedTime * 4) % 2 === 0
+    if (sirenR.current) sirenR.current.color.set(on && !down ? '#ff2d55' : '#330510')
+    if (sirenB.current) sirenB.current.color.set(!on && !down ? '#3d8ef0' : '#06122a')
+  })
+  return (
+    <group ref={g} position={[slot[0], slot[1] + 7, slot[2]]} onClick={onClick}>
+      <mesh castShadow>
+        <sphereGeometry args={[0.36, 32, 32]} />
+        <meshStandardMaterial color="#e8ecff" metalness={0.8} roughness={0.2} />
+      </mesh>
+      <mesh rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.37, 0.045, 12, 48]} />
+        <meshBasicMaterial color="#3d8ef0" toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 0, 0.32]}>
+        <sphereGeometry args={[0.12, 24, 24]} />
+        <meshBasicMaterial color={down ? '#331018' : '#ff2d55'} toneMapped={false} />
+      </mesh>
+      <mesh position={[-0.09, 0.38, 0]}><boxGeometry args={[0.13, 0.08, 0.1]} /><meshBasicMaterial ref={sirenR} toneMapped={false} /></mesh>
+      <mesh position={[0.09, 0.38, 0]}><boxGeometry args={[0.13, 0.08, 0.1]} /><meshBasicMaterial ref={sirenB} toneMapped={false} /></mesh>
+      <group ref={rotors}>
+        {[-0.62, 0.62].map((x) => (
+          <group key={x} position={[x, 0.12, 0]}>
+            <mesh><cylinderGeometry args={[0.03, 0.03, 0.2]} /><meshStandardMaterial color="#555" /></mesh>
+            <mesh position-y={0.1}><boxGeometry args={[0.7, 0.015, 0.07]} /><meshStandardMaterial color="#c4b5fd" transparent opacity={0.6} /></mesh>
+          </group>
+        ))}
+      </group>
+      <mesh position={[-0.31, 0.12, 0]} rotation-z={Math.PI / 2}><cylinderGeometry args={[0.04, 0.04, 0.3]} /><meshStandardMaterial color="#aaa" metalness={1} /></mesh>
+      <mesh position={[0.31, 0.12, 0]} rotation-z={Math.PI / 2}><cylinderGeometry args={[0.04, 0.04, 0.3]} /><meshStandardMaterial color="#aaa" metalness={1} /></mesh>
+      {!down && <pointLight color="#ff2d55" intensity={2} distance={3} />}
+      {/* 클릭 판정을 넉넉하게 */}
+      <mesh><sphereGeometry args={[0.8, 12, 12]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} /></mesh>
+    </group>
+  )
+}
+
+/** 적금 금고 문: 금고봇 뒤. 털리면 열린다. */
+export function VaultDoor({ position, open }: { position: V3; open: boolean }) {
+  const door = useRef<THREE.Group>(null)
+  const wheel = useRef<THREE.Group>(null)
+  useFrame((_, dt) => {
+    if (wheel.current) wheel.current.rotation.z += dt * (open ? 4 : 0.15)
+    if (door.current) door.current.rotation.y = THREE.MathUtils.damp(door.current.rotation.y, open ? -1.9 : 0, 2.5, dt)
+  })
+  return (
+    <group position={position}>
+      <mesh position-z={-0.2}>
+        <torusGeometry args={[2.1, 0.28, 24, 96]} />
+        <meshStandardMaterial color="#2a2250" metalness={0.95} roughness={0.2} />
+      </mesh>
+      <mesh position-z={-0.35}>
+        <circleGeometry args={[2.0, 64]} />
+        <meshBasicMaterial color={open ? '#ffcf70' : '#0a0618'} toneMapped={false} />
+      </mesh>
+      <group ref={door} position={[-1.95, 0, 0]}>
+        <group position={[1.95, 0, 0]}>
+          <mesh rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[1.95, 1.95, 0.35, 64]} />
+            <meshStandardMaterial color="#3b3270" metalness={0.95} roughness={0.25} />
+          </mesh>
+          <mesh position-z={0.18}>
+            <ringGeometry args={[1.45, 1.52, 64]} />
+            <meshBasicMaterial color="#a78bfa" toneMapped={false} />
+          </mesh>
+          <group ref={wheel} position-z={0.3}>
+            {[0, 1, 2].map((i) => (
+              <mesh key={i} rotation-z={(i * Math.PI) / 3}>
+                <boxGeometry args={[1.6, 0.09, 0.09]} />
+                <meshStandardMaterial color="#d9d4ff" metalness={1} roughness={0.15} />
+              </mesh>
+            ))}
+            <mesh rotation-x={Math.PI / 2}><cylinderGeometry args={[0.22, 0.22, 0.14, 32]} /><meshStandardMaterial color="#e9e4ff" metalness={1} roughness={0.1} /></mesh>
+          </group>
+          {Array.from({ length: 12 }, (_, i) => (
+            <mesh key={i} position={[Math.cos((i / 12) * Math.PI * 2) * 1.75, Math.sin((i / 12) * Math.PI * 2) * 1.75, 0.2]}>
+              <sphereGeometry args={[0.07, 12, 12]} />
+              <meshStandardMaterial color="#c4b5fd" metalness={1} roughness={0.2} />
+            </mesh>
+          ))}
+        </group>
+      </group>
+      {open && <pointLight position={[0, 0, 1]} color="#ffcf70" intensity={30} distance={8} />}
+    </group>
+  )
+}
+
+/** 레이저 */
+export function Beam({ from, to, enemy }: { from: V3; to: V3; enemy?: boolean }) {
+  return (
+    <group>
+      <Line points={[from, to]} color={enemy ? '#ff2d55' : '#ff7ae6'} lineWidth={enemy ? 3 : 6} transparent opacity={0.55} toneMapped={false} />
+      <Line points={[from, to]} color="#ffffff" lineWidth={enemy ? 1 : 2} toneMapped={false} />
+    </group>
+  )
+}
+
+/** 명중/폭발 섬광 */
+export function Burst({ at, big }: { at: V3; big?: boolean }) {
+  const m = useRef<THREE.Mesh>(null)
+  const l = useRef<THREE.PointLight>(null)
+  const t = useRef(0)
+  useFrame((_, dt) => {
+    t.current += dt
+    const k = t.current / (big ? 0.7 : 0.35)
+    if (m.current) {
+      m.current.scale.setScalar((big ? 1.4 : 0.5) * Math.min(1, k * 2))
+      ;(m.current.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - k)
+    }
+    if (l.current) l.current.intensity = Math.max(0, (big ? 40 : 12) * (1 - k))
+  })
+  return (
+    <group position={at}>
+      <mesh ref={m}>
+        <icosahedronGeometry args={[1, 1]} />
+        <meshBasicMaterial color={big ? '#ffcf70' : '#ffd6f6'} transparent toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+      <pointLight ref={l} color="#ffb86b" distance={8} />
+    </group>
+  )
+}
+
+/** 포물선으로 날아가는 물체 (동전·데이터 큐브) */
+function Flyer({ from, to, delay, dur, children }: { from: V3; to: V3; delay: number; dur: number; children: React.ReactNode }) {
+  const g = useRef<THREE.Group>(null)
+  const t = useRef(-delay)
+  useFrame((_, dt) => {
+    t.current += dt
+    const o = g.current
+    if (!o) return
+    const k = Math.min(1, Math.max(0, t.current / dur))
+    o.visible = t.current > 0 && k < 1
+    o.position.set(
+      THREE.MathUtils.lerp(from[0], to[0], k),
+      THREE.MathUtils.lerp(from[1], to[1], k) + Math.sin(k * Math.PI) * 1.6,
+      THREE.MathUtils.lerp(from[2], to[2], k),
+    )
+    o.rotation.y += dt * 8
+  })
+  return <group ref={g} visible={false}>{children}</group>
+}
+
+export function Coins({ from, to, count = 16 }: { from: V3; to: V3; count?: number }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, i) => (
+        <Flyer key={i} from={[from[0] + ((i * 37) % 9) / 10 - 0.4, from[1] + ((i * 13) % 5) / 10, from[2]]} to={to} delay={i * 0.06} dur={0.9}>
+          <mesh rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[0.16, 0.16, 0.04, 6]} />
+            <meshStandardMaterial color="#ffcf70" emissive="#ffb020" emissiveIntensity={1.6} metalness={1} roughness={0.2} toneMapped={false} />
+          </mesh>
+        </Flyer>
+      ))}
+    </>
+  )
+}
+
+export function DataCubeFlight({ from, to }: { from: V3; to: V3 }) {
+  return (
+    <Flyer from={from} to={to} delay={0} dur={1}>
+      <mesh>
+        <boxGeometry args={[0.32, 0.32, 0.32]} />
+        <meshStandardMaterial color="#7dd3fc" emissive="#38bdf8" emissiveIntensity={2.2} transparent opacity={0.9} toneMapped={false} />
+      </mesh>
+      <pointLight color="#38bdf8" intensity={6} distance={3} />
+    </Flyer>
+  )
+}
+
+/** 조준선 */
+export function Reticle({ at, size = 0.6 }: { at: V3; size?: number }) {
+  const g = useRef<THREE.Group>(null)
+  useFrame((_, dt) => { if (g.current) g.current.rotation.z += dt * 1.5 })
+  return (
+    <Billboard position={at}>
+      <group ref={g} scale={size}>
+        <mesh>
+          <ringGeometry args={[0.9, 1, 48, 1, 0, Math.PI * 0.4]} />
+          <meshBasicMaterial color="#ff2d55" toneMapped={false} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh rotation-z={Math.PI * 0.66}>
+          <ringGeometry args={[0.9, 1, 48, 1, 0, Math.PI * 0.4]} />
+          <meshBasicMaterial color="#ff2d55" toneMapped={false} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh rotation-z={Math.PI * 1.33}>
+          <ringGeometry args={[0.9, 1, 48, 1, 0, Math.PI * 0.4]} />
+          <meshBasicMaterial color="#ff2d55" toneMapped={false} side={THREE.DoubleSide} />
+        </mesh>
+      </group>
+    </Billboard>
+  )
+}

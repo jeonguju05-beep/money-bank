@@ -1,24 +1,40 @@
-import { BarChart3, BookOpen, Crown, Gem, LogOut, Zap } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useProgress } from '@react-three/drei'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { BarChart3, BookOpen, LogOut } from 'lucide-react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
+import * as THREE from 'three'
 import { signOut } from '../auth'
 import { useBank } from '../bank'
+import DialogueBox from '../components/DialogueBox'
 import TxSheet from '../components/TxSheet'
-import DialogueBox from '../game/DialogueBox'
-import { approach, dronePos, droneCount, useStageLayout, type Pt } from '../game/layout'
-import { Coin, DataCube, GuardBot, PlayerBot, PoliceDrone, RobotDefs, TellerBot, type Face } from '../game/Robots'
 import { api, post, type CounterKey, type Kind, type Kospi, type TxIn, type TxOut } from '../lib/api'
 import { useCountUp, won } from '../lib/format'
 import { sound } from '../lib/sound'
+import { Beam, Burst, Coins, CounterDesk, DataCubeFlight, Drone, Gun, Reticle } from '../three/Props'
+import { Robot, type Anim, type Mood, type Skin } from '../three/Robot'
+import { Effects, World3D } from '../three/World3D'
+import { counterCam, droneCount, droneSlot, HEIGHT, useLayout, v3, type Layout, type V3 } from '../three/layout'
 
-const COLOR: Record<CounterKey, string> = { investment: '#ff4fd8', savings: '#38bdf8', installment: '#a78bfa' }
+const KEYS: CounterKey[] = ['investment', 'savings', 'installment']
+const COLOR: Record<CounterKey, string> = { investment: '#ff4fd8', savings: '#38bdf8', installment: '#ff3b5c' }
+const DESK: Record<CounterKey, { no: string; label: string }> = {
+  investment: { no: '01', label: '투자' },
+  savings: { no: '02', label: '저축' },
+  installment: { no: '03', label: '적금' },
+}
+const SKIN: Record<CounterKey, Skin> = {
+  investment: { main: '#f4f1ff', trim: '#b9b2e6', dark: '#1a1033', glow: '#ff4fd8', glowIntensity: 1.4 },
+  savings: { main: '#eef8ff', trim: '#a9c4e6', dark: '#0c1a33', glow: '#38bdf8', glowIntensity: 1.4 },
+  installment: { main: '#8c88a8', trim: '#d6d2ee', dark: '#1a0f22', glow: '#ff2d55', glowIntensity: 3, metal: 0.85 },
+}
 const GUARD_HP = 10
 const TAUNTS = [
   '…간지럽군.', '그게 다냐?', '장갑 손상 2%. 무의미하다.', '적금은 만기까지 안 열린다.', '기다리는 자가 이긴다.',
   '경고… 장갑 손상 60%.', '그만둬…! 이자가 날아간다…!', '시스템… 과열…', '이렇게까지… 해야 하나…', '금고… 개방…',
 ]
 
-type Target = { id: string; kind: 'drone' | 'teller' | 'guard'; x: number; y: number; hp: number; max: number }
+type Target = { id: string; kind: 'drone' | 'teller' | 'guard'; at: V3; hp: number }
 type Phase =
   | { t: 'idle' }
   | { t: 'walk'; key: CounterKey }
@@ -28,8 +44,7 @@ type Phase =
   | { t: 'raid'; key: CounterKey; payload: TxIn }
   | { t: 'loot'; key: CounterKey; out: TxOut }
   | { t: 'talk'; key: CounterKey; out: TxOut }
-type Beam = { id: number; a: Pt; b: Pt; enemy?: boolean }
-type Spark = { id: number; p: Pt; big?: boolean }
+type Fx = { id: number; kind: 'beam' | 'enemy' | 'burst' | 'boom'; a: V3; b?: V3 }
 
 let uid = 0
 
@@ -46,60 +61,115 @@ function useKospi() {
 
 function greeting(key: CounterKey, kospi: Kospi | null): string {
   if (key === 'investment') {
-    if (!kospi?.available) return '시세 신호가 끊겼어요… 일단 웃는 가면을 쓸게요.'
+    if (!kospi?.available) return '시세 신호가 끊겼어요. 일단 웃는 가면을 쓸게요.'
     return kospi.direction === 'down'
-      ? `코스피 ${kospi.change_pct}%… 오늘은 파란 우는 가면이에요. 흑.`
-      : `코스피 +${kospi.change_pct}%! 빨간 웃는 가면 장착 완료. 투자하실래요?`
+      ? `코스피 ${kospi.change_pct}%… 오늘은 파란 우는 가면이에요.`
+      : `코스피 +${kospi.change_pct}%. 빨간 웃는 가면 장착 완료. 투자하실래요?`
   }
   if (key === 'savings') return '어서 오세요. 데이터 큐브를 맡기시면 안전하게 보관해 드려요.'
   return '…적금 금고다. 만기 전엔 아무도 못 지나간다.'
 }
 
+// ---------------- 3D 구성요소 ----------------
+
+/** 카메라가 목표 위치로 부드럽게 이동. shake 값이 바뀌면 흔들림. */
+function CameraRig({ pos, look, fov, shake }: { pos: V3; look: V3; fov: number; shake: number }) {
+  const { camera } = useThree()
+  const cur = useRef(new THREE.Vector3(...look))
+  const kick = useRef(0)
+  useEffect(() => { if (shake) kick.current = 0.3 }, [shake])
+  useFrame((_, dt) => {
+    const k = 1 - Math.exp(-3 * dt)
+    camera.position.lerp(new THREE.Vector3(...pos), k)
+    cur.current.lerp(new THREE.Vector3(...look), k)
+    if (kick.current > 0) {
+      kick.current = Math.max(0, kick.current - dt)
+      const a = kick.current * 0.35
+      camera.position.add(new THREE.Vector3((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, 0))
+    }
+    camera.lookAt(cur.current)
+    const p = camera as THREE.PerspectiveCamera
+    if (Math.abs(p.fov - fov) > 0.01) { p.fov = THREE.MathUtils.lerp(p.fov, fov, k); p.updateProjectionMatrix() }
+  })
+  return null
+}
+
+/** 3D 좌표를 화면 좌표로 바꿔 DOM 명패를 따라 붙인다 (매 프레임, 리렌더 없음) */
+function Projector({ points, els }: { points: Record<string, V3>; els: RefObject<Record<string, HTMLElement | null>> }) {
+  const { camera, size } = useThree()
+  const v = useMemo(() => new THREE.Vector3(), [])
+  useFrame(() => {
+    for (const [k, p] of Object.entries(points)) {
+      const el = els.current[k]
+      if (!el) continue
+      v.set(...p).project(camera)
+      el.style.visibility = v.z > 1 ? 'hidden' : 'visible'
+      el.style.transform = `translate3d(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px, 0) translate(-50%, ${el.dataset.center ? -50 : -100}%)`
+    }
+  })
+  return null
+}
+
+function Loader() {
+  const { progress, active } = useProgress()
+  if (!active) return null
+  return <div className="scene-loading"><div className="spinner" /><span>디지털 은행 접속 중 {Math.round(progress)}%</span></div>
+}
+
+// ---------------- 페이지 ----------------
+
 export default function Hall() {
   const { bank, setBank } = useBank()
-  const L = useStageLayout()
+  const L: Layout = useLayout()
   const kospi = useKospi()
   const [phase, setPhase] = useState<Phase>({ t: 'idle' })
   const [targets, setTargets] = useState<Target[]>([])
-  const [beams, setBeams] = useState<Beam[]>([])
-  const [sparks, setSparks] = useState<Spark[]>([])
-  const [aim, setAim] = useState(90)
-  const [firing, setFiring] = useState(false)
-  const [flinch, setFlinch] = useState(0)
+  const [fx, setFx] = useState<Fx[]>([])
+  const [shot, setShot] = useState(0)
+  const [hurt, setHurt] = useState(0)
   const [guardHit, setGuardHit] = useState(0)
-  const [shake, setShake] = useState(false)
+  const [shake, setShake] = useState(0)
+  const [aimAt, setAimAt] = useState<V3 | null>(null)
   const [error, setError] = useState('')
   const total = useCountUp(bank?.total_balance ?? 0, 1200)
   const sending = useRef(false)
+  const muzzle = useRef<THREE.Object3D>(null)
+  const anchors = useRef<Record<string, HTMLElement | null>>({})
 
   const key = phase.t === 'idle' ? null : phase.key
   const pad = key ? L.pads[key] : null
-  const me = pad ? approach(L, pad) : { ...L.home, s: 1 }
-  const ps = L.player * me.s
-  const shoulder = { x: me.x + 58 * ps, y: me.y - 158 * ps }
+  const raiding = phase.t === 'raid'
+  const atCounter = (k: CounterKey) => L.pads[k]
+  const robotAt = (k: CounterKey): V3 => v3.add(atCounter(k), [0, 0.45, -0.3])
 
-  // ---------- 이펙트 ----------
-  const addBeam = useCallback((a: Pt, b: Pt, enemy?: boolean) => {
+  const cam = useMemo(() => {
+    if (!pad) return { pos: L.cam.pos, look: L.cam.look }
+    return counterCam(L, pad, raiding || phase.t === 'loot')
+  }, [L, pad, raiding, phase.t])
+
+  const tagPoints = useMemo(() => {
+    const out: Record<string, V3> = {}
+    for (const k of KEYS) out[k] = v3.add(L.pads[k], [0, 3.45, 0.3])
+    out.taunt = v3.add(robotAt('installment'), [0, HEIGHT.guard + 0.35, 0])
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [L])
+
+  const addFx = useCallback((f: Omit<Fx, 'id'>, life: number) => {
     const id = ++uid
-    setBeams((v) => [...v, { id, a, b, enemy }])
-    setTimeout(() => setBeams((v) => v.filter((x) => x.id !== id)), 180)
-  }, [])
-  const addSpark = useCallback((p: Pt, big?: boolean) => {
-    const id = ++uid
-    setSparks((v) => [...v, { id, p, big }])
-    setTimeout(() => setSparks((v) => v.filter((x) => x.id !== id)), big ? 900 : 450)
+    setFx((v) => [...v, { ...f, id }])
+    setTimeout(() => setFx((v) => v.filter((x) => x.id !== id)), life)
   }, [])
 
-  // ---------- 이동 ----------
   function goTo(k: CounterKey) {
     if (!(phase.t === 'idle' || phase.t === 'menu') || (phase.t === 'menu' && phase.key === k)) return
     setError('')
+    setAimAt(null)
     setPhase({ t: 'walk', key: k })
     sound.step()
     setTimeout(() => setPhase({ t: 'menu', key: k }), 750)
   }
 
-  // ---------- 서버 기록 ----------
   const record = useCallback(async (k: CounterKey, kind: Kind, payload: TxIn): Promise<TxOut> => {
     const out = await post<TxOut>(`/counters/${k}/${kind}`, payload)
     setBank({
@@ -116,16 +186,13 @@ export default function Hall() {
     if (kind === 'deposit') {
       const out = await record(k, kind, payload)
       setPhase({ t: 'deposit', key: k })
-      setTimeout(() => { sound.ding(); setPhase({ t: 'talk', key: k, out }) }, 1100)
+      setTimeout(() => { sound.ding(); setPhase({ t: 'talk', key: k, out }) }, 1150)
       return
     }
-    // 털기: 작전 시작. 다 쓰러뜨려야 기록된다.
     const p = L.pads[k]
-    const n = droneCount(payload.amount)
-    const list: Target[] = Array.from({ length: n }, (_, i) => ({ id: `d${i}`, kind: 'drone', ...dronePos(L, p, i), hp: 1, max: 1 }))
-    list.push(k === 'installment'
-      ? { id: 'g', kind: 'guard', x: p.x, y: p.y - 150 * L.scale, hp: GUARD_HP, max: GUARD_HP }
-      : { id: 't', kind: 'teller', x: p.x, y: p.y - 100 * L.scale, hp: 1, max: 1 })
+    const list: Target[] = Array.from({ length: droneCount(payload.amount) }, (_, i) => ({ id: `d${i}`, kind: 'drone' as const, at: droneSlot(L, p, i), hp: 1 }))
+    const big = k === 'installment'
+    list.push({ id: big ? 'g' : 't', kind: big ? 'guard' : 'teller', at: v3.add(robotAt(k), [0, big ? 1.25 : 1.15, 0.1]), hp: big ? GUARD_HP : 1 })
     setTargets(list)
     setPhase({ t: 'raid', key: k, payload })
     sound.alarm()
@@ -133,24 +200,23 @@ export default function Hall() {
 
   function shoot(t: Target) {
     if (phase.t !== 'raid' || t.hp <= 0) return
-    const ang = (Math.atan2(t.y - shoulder.y, t.x - shoulder.x) * 180) / Math.PI
-    const muzzle = { x: shoulder.x + Math.cos((ang * Math.PI) / 180) * 120 * ps, y: shoulder.y + Math.sin((ang * Math.PI) / 180) * 120 * ps }
-    setAim(ang)
-    setFiring(true)
-    setTimeout(() => setFiring(false), 90)
+    setAimAt(t.at)
+    setShot((s) => s + 1)
     sound.laser()
-    addBeam(muzzle, t)
     const left = t.hp - 1
     setTargets((v) => v.map((x) => (x.id === t.id ? { ...x, hp: left } : x)))
-    if (t.kind === 'guard') {
-      setGuardHit((h) => h + 1)
-      if (left > 0) sound.clang()
-    }
-    addSpark({ x: t.x + (Math.random() - 0.5) * 30, y: t.y + (Math.random() - 0.5) * 30 }, left <= 0)
-    if (left <= 0) { sound.boom(); setShake(true); setTimeout(() => setShake(false), 450) } else if (t.kind !== 'guard') sound.hit()
+    setTimeout(() => {
+      const m = muzzle.current?.getWorldPosition(new THREE.Vector3())
+      addFx({ kind: 'beam', a: m ? (m.toArray() as V3) : v3.add(cam.pos, [0.3, -0.3, -0.8]), b: t.at }, 120)
+    }, 40)
+    setTimeout(() => {
+      addFx({ kind: left <= 0 ? 'boom' : 'burst', a: t.at }, left <= 0 ? 800 : 400)
+      if (t.kind === 'guard') { setGuardHit((h) => h + 1); if (left > 0) sound.clang() }
+      if (left <= 0) { sound.boom(); setShake(Date.now()) } else if (t.kind !== 'guard') sound.hit()
+    }, 120)
   }
 
-  // 모두 쓰러지면 금고 개방 → 기록
+  // 모두 쓰러지면 기록
   useEffect(() => {
     if (phase.t !== 'raid' || targets.length === 0 || targets.some((t) => t.hp > 0) || sending.current) return
     sending.current = true
@@ -159,209 +225,188 @@ export default function Hall() {
       record(k, 'robbery', payload)
         .then((out) => {
           sound.coins()
+          setAimAt(null)
           setPhase({ t: 'loot', key: k, out })
-          setTimeout(() => setPhase({ t: 'talk', key: k, out }), 2000)
+          setTimeout(() => setPhase({ t: 'talk', key: k, out }), 2200)
         })
         .catch((e: Error) => { setError(e.message); setTargets([]); setPhase({ t: 'menu', key: k }) })
         .finally(() => { sending.current = false })
-    }, 700)
+    }, 900)
     return () => clearTimeout(timer)
   }, [phase, targets, record])
 
-  // 경찰봇 반격 (연출)
-  const latest = useRef({ targets, me, ps })
-  latest.current = { targets, me, ps }
+  // 경찰봇 반격: 화면 쪽으로 레이저 + 붉은 피격 섬광
+  const latest = useRef({ targets, cam })
+  latest.current = { targets, cam }
   useEffect(() => {
     if (phase.t !== 'raid') return
     const t = setInterval(() => {
       const alive = latest.current.targets.filter((x) => x.kind === 'drone' && x.hp > 0)
       if (!alive.length) return
       const d = alive[Math.floor(Math.random() * alive.length)]
-      const m = latest.current
-      addBeam({ x: d.x, y: d.y + 30 }, { x: m.me.x + (Math.random() - 0.5) * 60, y: m.me.y - 150 * m.ps }, true)
+      const c = latest.current.cam.pos
+      addFx({ kind: 'enemy', a: d.at, b: [c[0] + (Math.random() - 0.5) * 0.8, c[1] - 0.25 + (Math.random() - 0.5) * 0.4, c[2] - 1.1] }, 130)
       sound.zap()
-      setFlinch(Date.now())
-    }, 1250)
+      setTimeout(() => setHurt(Date.now()), 90)
+    }, 1400)
     return () => clearInterval(t)
-  }, [phase.t, addBeam])
+  }, [phase.t, addFx])
 
   function cancelRaid() {
     if (phase.t !== 'raid' || sending.current) return
     setTargets([])
-    setAim(90)
+    setAimAt(null)
     setPhase({ t: 'menu', key: phase.key })
   }
-
   function endTalk() {
     setTargets([])
-    setAim(90)
+    setAimAt(null)
+    setGuardHit(0)
     setPhase({ t: 'idle' })
   }
 
   if (!bank) return null
 
-  // ---------- 화면 상태 계산 ----------
-  const raiding = phase.t === 'raid'
-  const robbedKey = (phase.t === 'loot' || (phase.t === 'talk' && phase.out.kind === 'robbery')) ? phase.key : null
+  // ---------- 상태별 로봇 연기 ----------
+  const robbedKey = phase.t === 'loot' || (phase.t === 'talk' && phase.out.kind === 'robbery') ? phase.key : null
   const happyKey = phase.t === 'deposit' || (phase.t === 'talk' && phase.out.kind === 'deposit') ? phase.key : null
   const tellerTarget = targets.find((t) => t.kind !== 'drone')
+  const isDown = (k: CounterKey) => robbedKey === k || (raiding && phase.key === k && !!tellerTarget && tellerTarget.hp <= 0)
 
-  function faceFor(k: CounterKey): Face {
-    if (robbedKey === k || (raiding && phase.key === k && tellerTarget && tellerTarget.hp <= 0)) return 'down'
-    if (raiding && phase.key === k) return 'scared'
-    if (happyKey === k) return 'happy'
-    if (k === 'investment') return kospi?.available && kospi.direction === 'down' ? 'cry-mask' : 'smile-mask'
-    return 'idle'
+  function act(k: CounterKey): { anim: Anim; mood: Mood } {
+    if (isDown(k)) return { anim: 'Death', mood: 'surprised' }
+    if (raiding && phase.key === k) return k === 'installment' ? { anim: guardHit ? 'Punch' : 'Idle', mood: 'angry' } : { anim: 'No', mood: 'surprised' }
+    if (happyKey === k) return { anim: 'ThumbsUp', mood: 'none' }
+    if (phase.t === 'menu' && phase.key === k) return { anim: k === 'installment' ? 'No' : 'Wave', mood: k === 'installment' ? 'angry' : 'none' }
+    if (k === 'installment') return { anim: 'Idle', mood: 'angry' }
+    if (k === 'investment' && kospi?.available && kospi.direction === 'down') return { anim: 'Idle', mood: 'sad' }
+    return { anim: 'Idle', mood: 'none' }
   }
-  const guardState = targets.find((t) => t.kind === 'guard')
-  const guardHp = guardState ? guardState.hp : robbedKey === 'installment' ? 0 : GUARD_HP
-  const tier = bank.interior
-  const TierIcon = tier === 'high' ? Crown : tier === 'mid' ? Gem : Zap
-  const tierName = { high: '프리미엄 섹터', mid: '스탠다드 섹터', low: '절전 모드' }[tier]
   const counters = Object.fromEntries(bank.counters.map((c) => [c.key, c]))
+  const guardTarget = targets.find((t) => t.kind === 'guard')
+  const guardHp = guardTarget ? guardTarget.hp : robbedKey === 'installment' ? 0 : GUARD_HP
+  const tierName = { high: '고급 인테리어', mid: '중급 인테리어', low: '하급 인테리어 · 절전 모드' }[bank.interior]
   const drones = targets.filter((t) => t.kind === 'drone')
+  const lobby = phase.t === 'idle' || phase.t === 'walk'
+  const camAhead = (d: V3): V3 => v3.add(cam.pos, d)
 
   return (
     <div className={`hall ${raiding ? 'raiding' : ''}`}>
-      {/* ---------- 상단 HUD ---------- */}
+      <Canvas shadows dpr={[1, 1.75]} camera={{ position: L.cam.pos, fov: L.cam.fov, near: 0.05 }} gl={{ antialias: false, powerPreference: 'high-performance' }} className="scene">
+        <Suspense fallback={null}>
+          <CameraRig pos={cam.pos} look={cam.look} fov={L.cam.fov} shake={shake} />
+          <World3D tier={bank.interior} name={bank.owner_name} />
+
+          {KEYS.map((k) => {
+            const big = k === 'installment'
+            const a = act(k)
+            return (
+              <group key={k}>
+                <CounterDesk position={L.pads[k]} width={L.desk} color={COLOR[k]} no={DESK[k].no} label={DESK[k].label} active={key === k} onClick={() => goTo(k)} />
+                <Robot
+                  skin={SKIN[k]} height={big ? HEIGHT.guard : HEIGHT.teller} position={robotAt(k)} armor={big}
+                  anim={a.anim} animKey={big ? guardHit : 0} mood={a.mood} hit={big ? guardHit : 0}
+                  mask={k === 'investment' && !isDown(k) ? (kospi?.available && kospi.direction === 'down' ? 'cry' : 'smile') : null}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    const t = targets.find((x) => x.kind !== 'drone')
+                    if (raiding && phase.key === k && t) shoot(t)
+                    else goTo(k)
+                  }}
+                />
+              </group>
+            )
+          })}
+
+          {drones.map((d, i) => (
+            <Drone key={d.id} slot={d.at} down={d.hp <= 0} delay={i * 0.15} onClick={(e) => { e.stopPropagation(); shoot(d) }} />
+          ))}
+          {raiding && targets.filter((t) => t.hp > 0).map((t) => (
+            <Reticle key={t.id} at={t.at} size={t.kind === 'guard' ? 0.7 : t.kind === 'teller' ? 0.55 : 0.5} />
+          ))}
+
+          <Gun visible={raiding || phase.t === 'loot'} shot={shot} aim={aimAt} muzzle={muzzle} />
+
+          {phase.t === 'deposit' && pad && <DataCubeFlight from={camAhead([0.25, -0.45, -1.4])} to={v3.add(robotAt(phase.key), [0, 1.1, 0.4])} />}
+          {phase.t === 'loot' && pad && (
+            <Coins from={v3.add(robotAt(phase.key), [0, 0.9, 0.6])} to={camAhead([0, -1.15, -3.2])} count={18} />
+          )}
+          {fx.map((f) =>
+            f.kind === 'beam' || f.kind === 'enemy'
+              ? <Beam key={f.id} from={f.a} to={f.b!} enemy={f.kind === 'enemy'} />
+              : <Burst key={f.id} at={f.a} big={f.kind === 'boom'} />,
+          )}
+          {raiding && <pointLight position={[cam.pos[0], 5, cam.pos[2] - 3]} color="#ff1d48" intensity={7} distance={12} />}
+          <Projector points={tagPoints} els={anchors} />
+          <Effects tier={bank.interior} alarm={raiding} />
+        </Suspense>
+      </Canvas>
+      <Loader />
+
+      <div className={`tags ${lobby ? '' : 'hide'}`} aria-hidden={!lobby}>
+        {KEYS.map((k) => {
+          const c = counters[k]
+          return (
+            <div key={k} className="tag-anchor" data-center="1" ref={(el) => { anchors.current[k] = el }}>
+              <button className={`tag ${key === k ? 'on' : ''}`} style={{ ['--c' as string]: COLOR[k] }} onClick={() => goTo(k)} tabIndex={lobby ? 0 : -1}>
+                <span className="tag-name">{c?.name}</span>
+                <b className={`tag-bal num ${(c?.balance ?? 0) < 0 ? 'neg' : ''}`}>{won(c?.balance ?? 0)}</b>
+                {k === 'investment' && kospi?.available && (
+                  <span className={`tag-kospi ${kospi.direction === 'down' ? 'down' : 'up'}`}>
+                    코스피 {kospi.direction === 'down' ? '▼' : '▲'} {Math.abs(kospi.change_pct ?? 0)}%
+                  </span>
+                )}
+                {k === 'installment' && (
+                  <span className="tag-hp" aria-label={`장갑 ${guardHp}/${GUARD_HP}`}>
+                    {Array.from({ length: GUARD_HP }, (_, i) => <i key={i} className={i < guardHp ? 'on' : ''} />)}
+                  </span>
+                )}
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <div className="tags">
+        <div className="tag-anchor" ref={(el) => { anchors.current.taunt = el }}>
+          {raiding && phase.key === 'installment' && guardHit > 0 && guardHp > 0 && (
+            <div className="taunt" key={guardHit}>{TAUNTS[Math.min(guardHit, GUARD_HP) - 1]}</div>
+          )}
+        </div>
+      </div>
+
+      {raiding && <div className="alarm" />}
+      {hurt > 0 && raiding && <div className="hurt" key={hurt} />}
+
       <header className="hud-top">
         <div className="hud-bank">
           <div className="hud-name">{bank.owner_name} 은행</div>
-          <div className={`hud-tier t-${tier}`}><TierIcon size={12} />{tierName}</div>
+          <div className={`hud-tier t-${bank.interior}`}>{tierName}</div>
         </div>
         <div className="hud-credits">
-          <span className="hud-label">TOTAL CREDITS</span>
+          <span className="hud-label">총 자산</span>
           <b className={`num ${bank.total_balance < 0 ? 'neg' : ''}`}>{won(total)}</b>
-          <span className="hud-month">이번 달 <i className="in">+{bank.month.deposited.toLocaleString()}</i> <i className="out">−{bank.month.robbed.toLocaleString()}</i></span>
+          <span className="hud-month">이번 달 <i className="in">+{bank.month.deposited.toLocaleString()}</i><i className="out">−{bank.month.robbed.toLocaleString()}</i></span>
         </div>
         <nav className="hud-nav">
-          <Link to="/history" className="hud-btn" title="가계부"><BookOpen size={18} /><span>가계부</span></Link>
-          <Link to="/report" className="hud-btn" title="비교"><BarChart3 size={18} /><span>비교</span></Link>
-          <button className="hud-btn" title="로그아웃" onClick={() => void signOut()}><LogOut size={18} /></button>
+          <Link to="/history" className="hud-btn" title="가계부"><BookOpen size={17} /><span>가계부</span></Link>
+          <Link to="/report" className="hud-btn" title="비교"><BarChart3 size={17} /><span>비교</span></Link>
+          <button className="hud-btn" title="로그아웃" aria-label="로그아웃" onClick={() => void signOut()}><LogOut size={17} /></button>
         </nav>
       </header>
 
-      {/* ---------- 무대 ---------- */}
-      <svg
-        className={`stage ${shake ? 'shake' : ''}`} viewBox={`0 0 ${L.w} ${L.h}`} preserveAspectRatio="xMidYMid meet"
-        role="application" aria-label="은행 홀. 창구 발판을 눌러 이동하세요."
-      >
-        <RobotDefs />
-        {(Object.keys(L.pads) as CounterKey[]).map((k) => {
-          const p = L.pads[k]
-          const c = counters[k]
-          const color = COLOR[k]
-          const isGuard = k === 'installment'
-          const active = key === k
-          const plateY = p.y - (isGuard ? 315 : 262) * L.scale
-          return (
-            <g key={k}>
-              {/* 발판 */}
-              <g className={`pad ${active ? 'active' : ''}`} onClick={() => goTo(k)} transform={`translate(${p.x} ${p.y})`}>
-                <ellipse rx={120 * L.scale} ry={30 * L.scale} fill={color} opacity={0.12} />
-                <ellipse rx={120 * L.scale} ry={30 * L.scale} fill="none" stroke={color} strokeWidth={2.5} filter="url(#glow)" />
-                <ellipse rx={92 * L.scale} ry={22 * L.scale} fill="none" stroke={color} strokeWidth={1.5} strokeDasharray="10 8" className="pad-ring" opacity={0.8} />
-                <ellipse rx={150 * L.scale} ry={38 * L.scale} fill="transparent" />
-              </g>
-              <g transform={`translate(${p.x} ${p.y}) scale(${L.scale})`} onClick={() => goTo(k)} className="pad-bot">
-                {isGuard
-                  ? <GuardBot hp={guardHp} max={GUARD_HP} down={guardHp <= 0} hit={guardHit} />
-                  : <TellerBot color={color} face={faceFor(k)} down={faceFor(k) === 'down'} />}
-              </g>
-              {/* 홀로그램 명패 */}
-              <g transform={`translate(${p.x} ${plateY}) scale(${L.tall ? 1.35 : 1})`} className="plate" onClick={() => goTo(k)}>
-                <rect x={-104} y={-30} width={208} height={k === 'investment' && kospi?.available ? 74 : 56} rx={12} fill="#120a2e" fillOpacity={0.72} stroke={color} strokeOpacity={0.7} />
-                <text y={-8} textAnchor="middle" className="plate-name">{c?.name}</text>
-                <text y={15} textAnchor="middle" className="plate-bal num" fill={(c?.balance ?? 0) < 0 ? '#ff4d8d' : color}>{won(c?.balance ?? 0)}</text>
-                {k === 'investment' && kospi?.available && (
-                  <text y={36} textAnchor="middle" className="plate-kospi" fill={kospi.direction === 'down' ? '#60a5fa' : '#ff4d6d'}>
-                    KOSPI {kospi.price?.toLocaleString('ko-KR', { maximumFractionDigits: 0 })} {kospi.direction === 'down' ? '▼' : '▲'}{Math.abs(kospi.change_pct ?? 0)}%
-                  </text>
-                )}
-              </g>
-              {/* 금고봇 도발 */}
-              {isGuard && raiding && phase.key === k && guardState && guardHit > 0 && (
-                <g transform={`translate(${p.x} ${plateY - 54})`} key={guardHit}><g className="taunt">
-                  <rect x={-130} y={-22} width={260} height={36} rx={18} fill="#2a0b3d" stroke="#ff4fd8" />
-                  <text y={2} textAnchor="middle">{TAUNTS[Math.min(guardHit, GUARD_HP) - 1]}</text>
-                </g></g>
-              )}
-            </g>
-          )
-        })}
-
-        {/* 경찰봇 */}
-        {drones.map((d, i) => (
-          <g key={d.id} className="drone-wrap" style={{ animationDelay: `${i * 0.15}s` }}>
-            <g transform={`translate(${d.x} ${d.y}) scale(${L.scale * 1.1})`}>
-              <PoliceDrone down={d.hp <= 0} />
-            </g>
-          </g>
-        ))}
-
-        {/* 입금: 데이터 큐브 전달 */}
-        {phase.t === 'deposit' && pad && (
-          <g className="fly" style={{ ['--dx' as string]: `${pad.x - me.x}px`, ['--dy' as string]: `${pad.y - 120 * L.scale - (me.y - 150 * ps)}px` }}>
-            <g transform={`translate(${me.x} ${me.y - 150 * ps}) scale(1.6)`}><DataCube /></g>
-          </g>
-        )}
-
-        {/* 플레이어 강도봇 */}
-        <g className="player-move" style={{ transform: `translate(${me.x}px, ${me.y}px) scale(${ps})` }}>
-          <PlayerBot aim={aim} firing={firing} walking={phase.t === 'walk'} flinch={flinch} />
-        </g>
-
-        {/* 털린 돈: 동전이 쏟아져 플레이어에게 */}
-        {phase.t === 'loot' && pad && Array.from({ length: 14 }, (_, i) => {
-          const from = { x: pad.x + ((i * 37) % 80) - 40, y: pad.y - 110 * L.scale - ((i * 23) % 40) }
-          return (
-            <g key={i} className="fly coin" style={{ animationDelay: `${i * 0.07}s`, ['--dx' as string]: `${me.x - from.x}px`, ['--dy' as string]: `${me.y - 140 * ps - from.y}px` }}>
-              <g transform={`translate(${from.x} ${from.y})`}><Coin /></g>
-            </g>
-          )
-        })}
-
-        {/* 레이저·불꽃 */}
-        {beams.map((b) => (
-          <g key={b.id} className="beam">
-            <line x1={b.a.x} y1={b.a.y} x2={b.b.x} y2={b.b.y} stroke={b.enemy ? '#ff2d55' : '#ff4fd8'} strokeWidth={b.enemy ? 4 : 9} strokeLinecap="round" opacity={0.5} filter="url(#glow)" />
-            <line x1={b.a.x} y1={b.a.y} x2={b.b.x} y2={b.b.y} stroke="#fff" strokeWidth={b.enemy ? 1.5 : 3} strokeLinecap="round" />
-          </g>
-        ))}
-        {sparks.map((s) => (
-          <g key={s.id} transform={`translate(${s.p.x} ${s.p.y})`} className={`spark ${s.big ? 'big' : ''}`}>
-            <circle r={s.big ? 46 : 20} fill="#ffd36b" opacity={0.85} filter="url(#glow)" />
-            {Array.from({ length: 8 }, (_, i) => (
-              <line key={i} x1={0} y1={0} x2={Math.cos((i * Math.PI) / 4) * (s.big ? 70 : 34)} y2={Math.sin((i * Math.PI) / 4) * (s.big ? 70 : 34)} stroke="#fff" strokeWidth={3} strokeLinecap="round" />
-            ))}
-          </g>
-        ))}
-
-        {/* 사격 판정 (보이지 않는 큰 원) */}
-        {raiding && targets.filter((t) => t.hp > 0).map((t) => (
-          <g key={t.id} className="hitbox" onClick={() => shoot(t)}>
-            <circle cx={t.x} cy={t.y} r={(t.kind === 'guard' ? 120 : t.kind === 'teller' ? 85 : 60) * L.scale} fill="transparent" />
-            <g transform={`translate(${t.x} ${t.y})`} pointerEvents="none"><g className="reticle">
-              <circle r={26} fill="none" stroke="#ff2d55" strokeWidth={2} strokeDasharray="6 6" />
-              <path d="M-36 0h14M22 0h14M0 -36v14M0 22v14" stroke="#ff2d55" strokeWidth={2} />
-            </g></g>
-          </g>
-        ))}
-      </svg>
-
-      {raiding && <div className="alarm" />}
-
-      {/* ---------- 하단 패널 ---------- */}
       <div className="hud-bottom">
-        {phase.t === 'idle' && <p className="hint">빛나는 발판을 눌러 강도봇 <b>R-00</b>을 창구로 이동하세요</p>}
+        {phase.t === 'idle' && <p className="hint">창구를 눌러 다가가세요</p>}
         {phase.t === 'menu' && (
-          <div className="panel menu">
-            <span className="speaker" style={{ color: COLOR[phase.key] }}>{counters[phase.key]?.teller_name}</span>
+          <div className="panel">
+            <div className="panel-head">
+              <span className="speaker" style={{ color: COLOR[phase.key] }}>{counters[phase.key]?.teller_name}</span>
+              <span className="panel-bal">{counters[phase.key]?.name} 잔액 <b className="num">{won(counters[phase.key]?.balance ?? 0)}</b></span>
+            </div>
             <p>{greeting(phase.key, kospi)}</p>
             {error && <p className="err">{error}</p>}
             <div className="menu-actions">
-              <button className="g-btn cyan" onClick={() => setPhase({ t: 'form', key: phase.key, kind: 'deposit' })}>큐브 입금</button>
-              <button className="g-btn red" onClick={() => setPhase({ t: 'form', key: phase.key, kind: 'robbery' })}>털기 (지출)</button>
+              <button className="g-btn primary" onClick={() => setPhase({ t: 'form', key: phase.key, kind: 'deposit' })}>입금</button>
+              <button className="g-btn danger" onClick={() => setPhase({ t: 'form', key: phase.key, kind: 'robbery' })}>털기 · 지출</button>
               <button className="g-btn ghost" onClick={() => setPhase({ t: 'idle' })}>물러나기</button>
             </div>
           </div>
@@ -369,14 +414,14 @@ export default function Hall() {
         {raiding && (
           <div className="panel raid">
             <div className="objective">
-              <b>⚠ 강도 작전</b>
+              <b>강도 작전</b>
               <span>경찰봇 {drones.filter((d) => d.hp <= 0).length}/{drones.length}</span>
-              <span>{tellerTarget?.kind === 'guard' ? `금고봇 장갑 ${tellerTarget.hp}/${GUARD_HP}` : `은행원봇 ${tellerTarget && tellerTarget.hp <= 0 ? '제압' : '대기'}`}</span>
+              <span>{tellerTarget?.kind === 'guard' ? `금고봇 장갑 ${tellerTarget.hp}/${GUARD_HP}` : `은행원봇 ${tellerTarget && tellerTarget.hp <= 0 ? '제압' : '저항 중'}`}</span>
               <span className="amt num">{won(phase.payload.amount)}</span>
             </div>
             <div className="menu-actions">
-              <span className="hint">조준선을 눌러 사격하세요</span>
-              <button className="g-btn ghost" onClick={cancelRaid}>작전 취소 (기록 안 함)</button>
+              <span className="hint-inline">조준선이 뜬 로봇을 눌러 사격</span>
+              <button className="g-btn ghost" onClick={cancelRaid}>작전 취소</button>
             </div>
           </div>
         )}
@@ -384,7 +429,7 @@ export default function Hall() {
       </div>
 
       {phase.t === 'loot' && (
-        <div className="loot-banner"><span>탈취 성공</span><b className="num">{won(phase.out.amount)}</b></div>
+        <div className="loot-banner"><span>탈취 완료</span><b className="num">{won(phase.out.amount)}</b></div>
       )}
 
       {phase.t === 'form' && (

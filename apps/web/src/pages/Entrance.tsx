@@ -1,81 +1,108 @@
-import { useState, type FormEvent } from 'react'
+import { Settings2 } from 'lucide-react'
+import { Suspense, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Backdrop3D } from '../App'
 import { useBank } from '../bank'
-import { RobotDefs, PoliceDrone } from '../game/Robots'
-import { post } from '../lib/api'
-import { sleep } from '../lib/format'
+import { api, post, type Bank, type CounterKey } from '../lib/api'
+import { sleep, won } from '../lib/format'
 import { sound } from '../lib/sound'
 
-/** 은행 입구: 홀로그램 간판에 이름을 새기고, 워프 포털로 입장. */
+const FIELDS: { key: CounterKey; label: string; hint: string; color: string }[] = [
+  { key: 'investment', label: '투자', hint: '주식·펀드·코인', color: '#ff4fd8' },
+  { key: 'savings', label: '저축', hint: '통장·현금', color: '#38bdf8' },
+  { key: 'installment', label: '적금', hint: '만기까지 묶인 돈', color: '#ff3b5c' },
+]
+
+const digits = (v: string) => v.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '').slice(0, 13)
+const fmt = (v: string) => (v ? Number(v).toLocaleString('ko-KR') : '')
+
+/** 은행 입구. 처음엔 은행 이름과 지금 가진 돈(창구별 잔액)을 정하고, 이후엔 바로 입장한다. */
 export default function Entrance() {
   const { bank, setBank } = useBank()
   const navigate = useNavigate()
   const saved = bank?.owner_name ?? ''
+  const [setup, setSetup] = useState(!saved)
   const [name, setName] = useState(saved)
+  const [amounts, setAmounts] = useState<Record<CounterKey, string>>(() => ({
+    investment: String(bank?.opening?.investment || ''),
+    savings: String(bank?.opening?.savings || ''),
+    installment: String(bank?.opening?.installment || ''),
+  }))
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   const [warp, setWarp] = useState(false)
-  const dirty = name.trim() !== saved
-
-  async function save(e?: FormEvent) {
-    e?.preventDefault()
-    try {
-      const { owner_name } = await post<{ owner_name: string }>('/owner', { name })
-      setBank({ ...bank!, owner_name })
-      setName(owner_name)
-      setError('')
-      return true
-    } catch (err) {
-      setError((err as Error).message)
-      return false
-    }
-  }
+  const openingTotal = FIELDS.reduce((s, f) => s + Number(amounts[f.key] || 0), 0)
 
   async function enter() {
-    if (!name.trim()) return setError('은행 이름부터 새겨주세요.')
-    if (dirty && !(await save())) return
     setWarp(true)
     sound.open()
-    await sleep(1300)
+    await sleep(1400)
     navigate('/hall')
+  }
+
+  async function openBank(e?: FormEvent) {
+    e?.preventDefault()
+    if (!name.trim()) return setError('은행 이름부터 지어주세요.')
+    setBusy(true)
+    try {
+      await post('/setup', {
+        name,
+        balances: Object.fromEntries(FIELDS.map((f) => [f.key, Number(amounts[f.key] || 0)])),
+      })
+      setBank(await api<Bank>('/bank'))
+      setError('')
+      setSetup(false)
+      await enter()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <div className={`entrance ${warp ? 'warping' : ''}`}>
-      <div className="sign">
-        <div className="sign-eyebrow">VIRTUAL BANK · SECTOR 7</div>
-        <form className="bank-name" onSubmit={save}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름" maxLength={20} aria-label="내 이름" style={{ width: `${Math.max(2, [...name].length) + 0.4}em` }} />
-          <span>은행</span>
+      <Suspense fallback={<div className="backdrop-fallback" />}><Backdrop3D tier={bank?.interior} name={bank?.owner_name} warp={warp} /></Suspense>
+
+      {setup ? (
+        <form className="entrance-card setup" onSubmit={openBank}>
+          <span className="eyebrow-label">{saved ? '은행 설정' : '은행 개점'}</span>
+          <div className="bank-name">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름" maxLength={20} aria-label="은행 이름" autoFocus={!saved}
+              style={{ width: `${Math.max(2, [...name].length) + 0.3}em` }} />
+            <span>은행</span>
+          </div>
+          <p className="tagline">지금 갖고 있는 돈을 창구별로 맡겨 주세요. 없으면 비워 두면 됩니다.</p>
+          <div className="opening">
+            {FIELDS.map((f) => (
+              <label key={f.key} className="opening-row" style={{ ['--c' as string]: f.color }}>
+                <span className="opening-label"><i />{f.label}<small>{f.hint}</small></span>
+                <span className="opening-input">
+                  <input inputMode="numeric" placeholder="0" value={fmt(amounts[f.key])} aria-label={`${f.label} 잔액`}
+                    onChange={(e) => setAmounts((a) => ({ ...a, [f.key]: digits(e.target.value) }))} />
+                  <span>원</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="opening-total"><span>시작 자산</span><b className="num">{won(openingTotal)}</b></div>
+          <p className="form-msg err" role="alert">{error}</p>
+          <button className="g-btn primary wide" disabled={busy || warp || !name.trim()}>
+            {busy ? '여는 중…' : saved ? '저장하고 입장' : '이 은행 열기'}
+          </button>
+          {saved && <button type="button" className="link-btn" onClick={() => setSetup(false)}>취소</button>}
         </form>
-        <p className="tagline">숫자로 흘러가는 돈. 이 은행에서 쓰려면 <b>직접 털어야</b> 한다.</p>
-      </div>
-
-      <button className="portal" onClick={() => void enter()} aria-label="포털로 입장하기" type="button">
-        <svg viewBox="-200 -200 400 400">
-          <RobotDefs />
-          <defs>
-            <radialGradient id="core"><stop offset="0" stopColor="#fff" /><stop offset=".3" stopColor="#f0abfc" /><stop offset=".7" stopColor="#7c3aed" stopOpacity=".6" /><stop offset="1" stopColor="#1e1b4b" stopOpacity="0" /></radialGradient>
-          </defs>
-          <circle r={150} fill="url(#core)" className="portal-core" />
-          <circle r={170} fill="none" stroke="#c4b5fd" strokeWidth={2} strokeDasharray="2 10" className="ring r1" />
-          <circle r={140} fill="none" stroke="#38bdf8" strokeWidth={6} strokeDasharray="60 22" filter="url(#glow)" className="ring r2" />
-          <circle r={112} fill="none" stroke="#ff4fd8" strokeWidth={3} strokeDasharray="18 12" filter="url(#glow)" className="ring r3" />
-          <polygon points="0,-70 61,-35 61,35 0,70 -61,35 -61,-35" fill="#0b0620" fillOpacity={0.7} stroke="#e9d5ff" strokeWidth={2} className="hex" />
-          <text y={8} textAnchor="middle" className="portal-text">ENTER</text>
-        </svg>
-      </button>
-
-      <svg className="guards" viewBox="0 0 600 120" aria-hidden>
-        <RobotDefs />
-        <g transform="translate(70 60) scale(.9)" className="patrol"><PoliceDrone /></g>
-        <g transform="translate(530 60) scale(.9)" className="patrol p2"><PoliceDrone /></g>
-      </svg>
-
-      <p className="form-msg err" role="alert">{error}</p>
-      <button className="g-btn cyan wide" onClick={() => void enter()} disabled={warp || !name.trim()}>
-        {saved ? '포털 진입' : '이 이름으로 은행 개설'}
-      </button>
-      {saved && <Link to="/history" className="link-btn">가계부 바로 보기</Link>}
+      ) : (
+        <div className="entrance-card">
+          <button className="icon-btn card-corner" onClick={() => setSetup(true)} aria-label="은행 설정" title="은행 이름·시작 잔액 수정"><Settings2 size={18} /></button>
+          <span className="eyebrow-label">MONEY BANK</span>
+          <div className="bank-name"><b>{saved}</b><span>은행</span></div>
+          <p className="tagline">총 자산 <b className="num">{won(bank?.total_balance ?? 0)}</b></p>
+          <p className="form-msg err" role="alert">{error}</p>
+          <button className="g-btn primary wide" onClick={() => void enter()} disabled={warp}>금고 문 열고 입장</button>
+          <Link to="/history" className="link-btn">가계부 바로 보기</Link>
+        </div>
+      )}
       {warp && <div className="warp-flash" />}
     </div>
   )
