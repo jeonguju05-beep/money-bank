@@ -7,8 +7,73 @@ import * as THREE from 'three'
 type V3 = [number, number, number]
 
 /** 창구 부스: 데스크 + 칸막이 + 뒤쪽 조명 패널 (로봇 실루엣이 배경에서 또렷하게 보이도록) */
-export function CounterDesk({ position, width, color, no, label, active, onClick }: {
-  position: V3; width: number; color: string; no: string; label: string; active?: boolean; onClick?: () => void
+/** 부스 뒷벽 전광판: 지금 이 창구에 남은 돈. 바뀌면 숫자가 굴러가며 따라간다. */
+function BalanceBoard({ balance, label, color, width, active }: { balance: number; label: string; color: string; width: number; active?: boolean }) {
+  const W = 1024, H = 300
+  const { canvas, tex } = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = W; canvas.height = H
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.anisotropy = 4
+    return { canvas, tex }
+  }, [])
+  useEffect(() => () => tex.dispose(), [tex])
+  const shown = useRef<number | null>(null)
+  const drawn = useRef('')
+  const flash = useRef(0)
+  const paint = (v: number, glow: number) => {
+    const neg = v < 0
+    const text = (neg ? '-' : '') + Math.abs(Math.round(v)).toLocaleString('ko-KR') + '원'
+    const key = text + glow.toFixed(2)
+    if (key === drawn.current) return
+    drawn.current = key
+    const g = canvas.getContext('2d')!
+    g.clearRect(0, 0, W, H)
+    // 반투명 유리판 + 창구색 테두리
+    g.fillStyle = 'rgba(4, 8, 20, 0.72)'
+    g.beginPath(); g.roundRect(6, 6, W - 12, H - 12, 26); g.fill()
+    g.strokeStyle = color; g.lineWidth = 4; g.globalAlpha = 0.85; g.stroke(); g.globalAlpha = 1
+    // 주사선
+    g.fillStyle = 'rgba(255,255,255,0.035)'
+    for (let y = 14; y < H - 14; y += 6) g.fillRect(14, y, W - 28, 2)
+    g.textAlign = 'center'
+    g.fillStyle = color
+    g.font = `700 46px ${FONT}`
+    g.fillText(`${label} 창구 잔액`, W / 2, 84)
+    const col = neg ? '#ff4d6d' : '#ffffff'
+    let size = 138
+    g.font = `800 ${size}px ${FONT}`
+    while (g.measureText(text).width > W - 90 && size > 60) { size -= 6; g.font = `800 ${size}px ${FONT}` }
+    g.shadowColor = neg ? '#ff4d6d' : color
+    g.shadowBlur = 26 + glow * 40
+    g.fillStyle = col
+    g.fillText(text, W / 2, 222)
+    g.shadowBlur = 0
+    tex.needsUpdate = true
+  }
+  useFrame((_, dt) => {
+    if (shown.current === null) shown.current = balance
+    const diff = balance - shown.current
+    if (Math.abs(diff) > 0.5) {
+      if (flash.current < 0.05) flash.current = 1
+      shown.current += diff * (1 - Math.exp(-4.5 * dt))
+      if (Math.abs(balance - shown.current) < 1) shown.current = balance
+    }
+    flash.current = Math.max(0, flash.current - dt * 1.2)
+    paint(shown.current, flash.current)
+  })
+  const bw = Math.min(width - 0.8, 1.95)
+  return (
+    <mesh position={[0, 2.5, -1.0]}>
+      <planeGeometry args={[bw, bw * (H / W)]} />
+      <meshBasicMaterial map={tex} transparent toneMapped={false} depthWrite={false} opacity={active ? 1 : 0.85} />
+    </mesh>
+  )
+}
+
+export function CounterDesk({ position, width, color, no, label, active, balance, onClick }: {
+  position: V3; width: number; color: string; no: string; label: string; active?: boolean; balance?: number; onClick?: () => void
 }) {
   const back = useMemo(() => canvasTex(256, 256, (g) => {
     const gr = g.createRadialGradient(128, 110, 10, 128, 128, 150)
@@ -43,6 +108,7 @@ export function CounterDesk({ position, width, color, no, label, active, onClick
       {/* 뒤쪽 조명 패널 */}
       <mesh position={[0, 1.95, -1.05]}><planeGeometry args={[w - 0.3, 2.9]} /><meshStandardMaterial color="#0d0a24" metalness={0.5} roughness={0.5} /></mesh>
       <mesh position={[0, 1.95, -1.04]}><planeGeometry args={[w - 0.3, 2.9]} /><meshBasicMaterial map={back} transparent toneMapped={false} depthWrite={false} opacity={active ? 0.9 : 0.6} /></mesh>
+      {balance !== undefined && <BalanceBoard balance={balance} label={label} color={color} width={w} active={active} />}
       {/* 칸막이 기둥 */}
       {[-1, 1].map((sx) => (
         <group key={sx} position={[sx * (w / 2), 0, 0]}>
