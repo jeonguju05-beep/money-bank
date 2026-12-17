@@ -10,22 +10,29 @@ const COLS = 40
 const ROWS = 44
 const CELL = 12
 
-interface Palette { eye: string; nose: string; mouth: string; cheek?: string; tear?: string }
-const PALETTE: Record<Face, Palette> = {
-  none: { eye: '#5fe7ff', nose: '#ffd25f', mouth: '#ff7ab8' },
-  happy: { eye: '#ff4d6d', nose: '#ffd25f', mouth: '#ff4d6d', cheek: '#ff9ec0' }, // 주식 오름 = 빨강
-  sad: { eye: '#4da3ff', nose: '#8fb8ff', mouth: '#4da3ff', tear: '#9fe8ff' }, // 주식 내림 = 파랑
-  angry: { eye: '#ff2d55', nose: '#ff8a3d', mouth: '#ff8a3d' },
-  surprised: { eye: '#ffffff', nose: '#ffd25f', mouth: '#ffd25f' },
-  dead: { eye: '#ff3355', nose: '#666e80', mouth: '#9aa3b8' },
+/** 표정마다 한 색: 눈과 입을 같은 색으로 켠다 (눈물만 따로) */
+const COLOR: Record<Face, string> = {
+  none: '#5fe7ff',
+  happy: '#ff4d6d', // 주식 오름 = 빨강
+  sad: '#4da3ff', // 주식 내림 = 파랑
+  angry: '#ff2d55',
+  surprised: '#ffffff',
+  dead: '#ff3355',
 }
+const TEAR = '#9fe8ff'
+/** 얼굴을 화면 가운데 기준으로 키운다 */
+const ZOOM = 1.38
+const CX = 20, CY = 21
 
 const EX = [12.5, 27.5] // 눈 x
 const EY = 16 // 눈 y
 
 function draw(g: CanvasRenderingContext2D, face: Face, blink: boolean) {
-  const p = PALETTE[face]
+  const c = COLOR[face]
+  const p = { eye: c, mouth: c }
+  g.setTransform(1, 0, 0, 1, 0, 0)
   g.clearRect(0, 0, COLS, ROWS)
+  g.setTransform(ZOOM, 0, 0, ZOOM, CX * (1 - ZOOM), CY * (1 - ZOOM))
   g.lineCap = 'round'
   g.lineJoin = 'round'
   g.lineWidth = 2.2
@@ -50,11 +57,11 @@ function draw(g: CanvasRenderingContext2D, face: Face, blink: boolean) {
       arc(p.eye, x, EY + 2, 4, 1.1, 1.9) // ^ ^
     } else if (face === 'sad') {
       oval(p.eye, x, EY + 1, 3, 3.6)
-      line(p.eye, [x - s * 3.5, EY - 6], [x + s * 3, EY - 3.5]) // 안쪽이 올라간 눈썹
+      line(p.eye, [x - s * 3.5, EY - 8.5], [x + s * 3, EY - 6]) // 안쪽이 올라간 눈썹
     } else if (face === 'angry') {
-      oval(p.eye, x, EY + 1, 3.2, 3)
+      oval(p.eye, x, EY + 1.5, 3.2, 2.8)
       g.lineWidth = 2.6
-      line(p.eye, [x + s * 4, EY - 6], [x - s * 4, EY - 2.5]) // 안쪽이 내려간 눈썹
+      line(p.eye, [x + s * 4, EY - 7.5], [x - s * 4, EY - 4]) // 안쪽이 내려간 눈썹
       g.lineWidth = 2.2
     } else if (face === 'surprised') {
       g.lineWidth = 1.8
@@ -66,14 +73,10 @@ function draw(g: CanvasRenderingContext2D, face: Face, blink: boolean) {
     }
   }
 
-  // ---- 볼·눈물 ----
-  if (p.cheek) for (const x of [7, 33]) oval(p.cheek, x, 25, 2.4, 1.4)
-  if (p.tear) for (const x of EX) { oval(p.tear, x + (x < 20 ? -1 : 1), 23.5, 1.2, 1.8) }
+  // ---- 눈물 ----
+  if (face === 'sad') for (const x of EX) oval(TEAR, x + (x < 20 ? -1 : 1), 22.5, 1.2, 1.8)
 
-  // ---- 코 ----
-  if (face === 'dead') line(p.nose, [20, 23], [20, 24])
-  else { g.fillStyle = p.nose; g.beginPath(); g.moveTo(18.2, 22); g.lineTo(21.8, 22); g.lineTo(20, 25); g.closePath(); g.fill() }
-
+  g.translate(0, -3)
   // ---- 입 ----
   if (face === 'happy') {
     g.fillStyle = p.mouth; g.beginPath(); g.moveTo(12, 29); g.lineTo(28, 29); g.arc(20, 29, 8, 0, Math.PI); g.closePath(); g.fill()
