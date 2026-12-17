@@ -38,6 +38,8 @@ interface Props {
   tears?: boolean
   /** 차렷: 애니메이션 없이 등·다리를 곧게 펴고 팔을 옆에 붙인 경비 자세 */
   stand?: boolean
+  /** 동작은 그대로 하되 다리·등을 펴고, 팔 쓰는 동작이 없을 땐 팔도 옆에 붙인다 */
+  upright?: boolean
   /** 값이 바뀔 때마다 하얗게 번쩍 (피격) */
   hit?: number
   position?: [number, number, number]
@@ -45,7 +47,7 @@ interface Props {
   onClick?: (e: ThreeEvent<MouseEvent>) => void
 }
 
-export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none', armor = false, kneel = false, tears = false, stand = false, hit = 0, position, rotationY = 0, onClick }: Props) {
+export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none', armor = false, kneel = false, tears = false, stand = false, upright = false, hit = 0, position, rotationY = 0, onClick }: Props) {
   const { scene, animations } = useGLTF(ROBOT_URL)
   const root = useRef<THREE.Group>(null)
 
@@ -103,8 +105,10 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
     return () => { a.fadeOut(0.25) }
   }, [anim, animKey, actions, stand])
 
-  // 차렷 자세: 각 뼈가 다음 뼈를 향하는 방향을 원하는 방향으로 돌린다 (매 프레임 다시 해도 같은 결과)
-  const standKit = useMemo(() => {
+  // 바른 자세: 각 뼈가 다음 뼈를 향하는 방향을 원하는 방향으로 돌려 덧씌운다.
+  // 다리·등·몸 높이는 늘 (쓰러짐·무릎 꿇기 중엔 빼고), 팔은 팔을 쓰는 동작이 없을 때만.
+  // 지난 프레임에 덧씌운 값은 믹서가 덮어쓰지 않았으면 먼저 되돌려서 겹겹이 쌓이지 않게 한다.
+  const kit = useMemo(() => {
     const find = (n: string) => {
       let hit: THREE.Object3D | undefined
       model.obj.traverse((o) => { if (o.name === n && (!hit || (o.type === 'Bone' && hit.type !== 'Bone'))) hit = o })
@@ -120,37 +124,79 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
       sides: [side('L'), side('R')],
     }
   }, [model])
-  const st = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), cur: new THREE.Vector3(), want: new THREE.Vector3(), q: new THREE.Quaternion(), pw: new THREE.Quaternion(), bw: new THREE.Quaternion(), ow: new THREE.Quaternion() }), [])
-  useFrame(() => {
-    if (!stand) return
-    const K = standKit
+  const st = useMemo(() => ({
+    a: new THREE.Vector3(), b: new THREE.Vector3(), cur: new THREE.Vector3(), want: new THREE.Vector3(),
+    q: new THREE.Quaternion(), id: new THREE.Quaternion(), pw: new THREE.Quaternion(), bw: new THREE.Quaternion(), ow: new THREE.Quaternion(),
+  }), [])
+  const posed = useRef(new Map<THREE.Object3D, { q?: [THREE.Quaternion, THREE.Quaternion]; p?: [THREE.Vector3, THREE.Vector3] }>())
+  const kneelW = useRef(0)
+  /** 뼈 이름 → 그 뼈를 돌리는 동작들 */
+  const movers = useMemo(() => {
+    const m = new Map<string, Anim[]>()
+    for (const clip of animations) for (const t of clip.tracks) {
+      const [name, prop] = t.name.split('.')
+      if (prop !== 'quaternion') continue
+      m.set(name, [...(m.get(name) ?? []), clip.name as Anim])
+    }
+    return m
+  }, [animations])
+  useFrame((_, dt) => {
+    // 1) 지난 프레임에 덧씌운 값 되돌리기
+    for (const [b, r] of posed.current) {
+      if (r.q && b.quaternion.equals(r.q[1])) b.quaternion.copy(r.q[0])
+      if (r.p && b.position.equals(r.p[1])) b.position.copy(r.p[0])
+    }
+    posed.current.clear()
+    if (!upright && !stand) return
+    // 2) 얼마나 덧씌울지: 실제로 섞이고 있는 동작의 비중으로 정한다
+    kneelW.current += ((kneel ? 1 : 0) - kneelW.current) * (1 - Math.exp(-6 * dt))
+    const w = (n: Anim) => { const a = actions[n]; return a?.enabled && a.isScheduled() ? a.getEffectiveWeight() : 0 }
+    const death = stand ? 0 : w('Death')
+    const bodyW = Math.max(0, 1 - death - kneelW.current)
+    /** 팔 뼈는 그 뼈를 직접 움직이는 동작이 섞이는 만큼만 비켜 준다 (손 흔들 때 반대쪽 팔은 그대로 내림) */
+    const armW = (b: THREE.Object3D | undefined) => {
+      if (stand) return 1
+      let used = 0
+      for (const n of (b && movers.get(b.name)) ?? []) used = Math.max(used, w(n))
+      return Math.max(0, bodyW - used)
+    }
+    if (bodyW < 0.002) return
+    const K = kit
     const obj = model.obj
     obj.updateMatrixWorld(true)
     obj.getWorldQuaternion(st.ow)
-    /** b 에서 child 로 가는 방향을 (모델 좌표의) dir 로 맞춘다 */
-    const aim = (b: THREE.Object3D | undefined, child: THREE.Object3D | undefined, dir: [number, number, number]) => {
-      if (!b?.parent || !child) return
+    const keepQ = (b: THREE.Object3D) => { const r = posed.current.get(b) ?? {}; r.q ??= [b.quaternion.clone(), new THREE.Quaternion()]; posed.current.set(b, r); return r }
+    const keepP = (b: THREE.Object3D) => { const r = posed.current.get(b) ?? {}; r.p ??= [b.position.clone(), new THREE.Vector3()]; posed.current.set(b, r); return r }
+    /** b 에서 child 로 가는 방향을 (모델 좌표의) dir 쪽으로 k 만큼 돌린다 */
+    const aim = (b: THREE.Object3D | undefined, child: THREE.Object3D | undefined, dir: [number, number, number], k: number) => {
+      if (!b?.parent || !child || k < 0.002) return
+      const r = keepQ(b)
       b.getWorldPosition(st.a)
       child.getWorldPosition(st.b)
       st.cur.subVectors(st.b, st.a).normalize()
       st.want.set(...dir).normalize().applyQuaternion(st.ow)
       st.q.setFromUnitVectors(st.cur, st.want)
+      if (k < 1) st.q.slerpQuaternions(st.id, st.q, k)
       b.getWorldQuaternion(st.bw)
       b.parent.getWorldQuaternion(st.pw)
       b.quaternion.copy(st.pw.invert().multiply(st.q).multiply(st.bw))
+      r.q![1].copy(b.quaternion)
       b.updateMatrixWorld(true)
     }
-    aim(K.abdomen, K.torso, [0, 1, 0])
-    aim(K.torso, K.neck, [0, 1, 0])
-    aim(K.neck, K.head, [0, 1, 0.04])
-    aim(K.head, K.headEnd, [0, 1, 0])
+    aim(K.abdomen, K.torso, [0, 1, 0], bodyW)
+    aim(K.torso, K.neck, [0, 1, 0], bodyW)
+    // 머리는 고개 젓기 같은 동작이 있으니 차렷일 때만 세운다
+    if (stand) {
+      aim(K.neck, K.head, [0, 1, 0.04], 1)
+      aim(K.head, K.headEnd, [0, 1, 0], 1)
+    }
     for (const s of K.sides) {
       // 바깥쪽 부호: 모델 좌표에서 이 팔이 어느 쪽에 있는지
       const out = s.upperArm ? Math.sign(obj.worldToLocal(s.upperArm.getWorldPosition(st.a)).x) || 1 : 1
-      aim(s.upperArm, s.lowerArm, [out * 0.16, -1, 0.02])
-      aim(s.lowerArm, s.palm, [out * 0.06, -1, 0.1])
-      aim(s.upperLeg, s.lowerLeg, [out * 0.05, -1, 0])
-      aim(s.lowerLeg, s.shinEnd, [0, -1, 0])
+      aim(s.upperArm, s.lowerArm, [out * 0.16, -1, 0.02], armW(s.upperArm))
+      aim(s.lowerArm, s.palm, [out * 0.06, -1, 0.1], armW(s.lowerArm))
+      aim(s.upperLeg, s.lowerLeg, [out * 0.05, -1, 0], bodyW)
+      aim(s.lowerLeg, s.shinEnd, [0, -1, 0], bodyW)
     }
     // 다리를 편 만큼 몸통을 들어 올려 정강이 끝이 발목 높이에 오게 한다
     if (K.body?.parent) {
@@ -160,17 +206,21 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
         if (s.foot) footY = Math.min(footY, s.foot.getWorldPosition(st.a).y)
       }
       if (Number.isFinite(endY) && Number.isFinite(footY)) {
+        const r = keepP(K.body)
         K.body.parent.getWorldScale(st.b)
-        K.body.position.y += (footY - endY) / st.b.y
+        K.body.position.y += ((footY - endY) / st.b.y) * bodyW
+        r.p![1].copy(K.body.position)
         K.body.updateMatrixWorld(true)
       }
     }
     // 발은 정강이 바로 아래로 (높이는 그대로)
     for (const s of K.sides) {
       if (!s.foot?.parent || !s.shinEnd) continue
+      const r = keepP(s.foot)
       const p = s.foot.parent.worldToLocal(s.shinEnd.getWorldPosition(st.a))
-      s.foot.position.x = p.x
-      s.foot.position.z = p.z
+      s.foot.position.x += (p.x - s.foot.position.x) * bodyW
+      s.foot.position.z += (p.z - s.foot.position.z) * bodyW
+      r.p![1].copy(s.foot.position)
     }
   })
   useEffect(() => {

@@ -471,7 +471,7 @@ export default function Hall() {
                 <CounterDesk position={L.pads[k]} width={L.desk} color={COLOR[k]} label={DESK[k].label} active={key === k} balance={counters[k]?.balance ?? 0} onClick={() => goTo(k)} />
                 <Mover to={billKey === k ? kneelAt(k) : robotAt(k)}>
                 <Robot
-                  skin={SKIN[k]} height={big ? HEIGHT.guard : HEIGHT.teller} armor={big}
+                  skin={SKIN[k]} height={big ? HEIGHT.guard : HEIGHT.teller} armor={big} upright
                   kneel={billKey === k} tears={billKey === k}
                   anim={a.anim} animKey={big ? guardHit : 0} mood={a.mood} hit={big ? guardHit : 0}
                   onClick={(e) => {
