@@ -36,6 +36,8 @@ interface Props {
   kneel?: boolean
   /** 눈물 줄줄 */
   tears?: boolean
+  /** 차렷: 애니메이션 없이 등·다리를 곧게 펴고 팔을 옆에 붙인 경비 자세 */
+  stand?: boolean
   /** 값이 바뀔 때마다 하얗게 번쩍 (피격) */
   hit?: number
   position?: [number, number, number]
@@ -43,7 +45,7 @@ interface Props {
   onClick?: (e: ThreeEvent<MouseEvent>) => void
 }
 
-export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none', armor = false, kneel = false, tears = false, hit = 0, position, rotationY = 0, onClick }: Props) {
+export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none', armor = false, kneel = false, tears = false, stand = false, hit = 0, position, rotationY = 0, onClick }: Props) {
   const { scene, animations } = useGLTF(ROBOT_URL)
   const root = useRef<THREE.Group>(null)
 
@@ -93,13 +95,84 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
   const { actions, mixer } = useAnimations(animations, root)
   useEffect(() => {
     const a = actions[anim]
-    if (!a) return
+    if (!a || stand) return
     a.reset()
     a.setLoop(ONCE.has(anim) ? THREE.LoopOnce : THREE.LoopRepeat, Infinity)
     a.clampWhenFinished = true
     a.fadeIn(0.25).play()
     return () => { a.fadeOut(0.25) }
-  }, [anim, animKey, actions])
+  }, [anim, animKey, actions, stand])
+
+  // 차렷 자세: 각 뼈가 다음 뼈를 향하는 방향을 원하는 방향으로 돌린다 (매 프레임 다시 해도 같은 결과)
+  const standKit = useMemo(() => {
+    const find = (n: string) => {
+      let hit: THREE.Object3D | undefined
+      model.obj.traverse((o) => { if (o.name === n && (!hit || (o.type === 'Bone' && hit.type !== 'Bone'))) hit = o })
+      return hit
+    }
+    const bone = (n: string) => { let b: THREE.Object3D | undefined; model.obj.traverse((o) => { if (!b && o.type === 'Bone' && o.name === n) b = o }); return b }
+    const side = (sd: 'L' | 'R') => ({
+      upperArm: bone('UpperArm' + sd), lowerArm: bone('LowerArm' + sd), palm: bone('Palm2' + sd),
+      upperLeg: bone('UpperLeg' + sd), lowerLeg: bone('LowerLeg' + sd), shinEnd: find(`LowerLeg${sd}_end`), foot: bone('Foot' + sd),
+    })
+    return {
+      body: bone('Body'), abdomen: bone('Abdomen'), torso: bone('Torso'), neck: bone('Neck'), head: bone('Head'), headEnd: find('Head_end'),
+      sides: [side('L'), side('R')],
+    }
+  }, [model])
+  const st = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), cur: new THREE.Vector3(), want: new THREE.Vector3(), q: new THREE.Quaternion(), pw: new THREE.Quaternion(), bw: new THREE.Quaternion(), ow: new THREE.Quaternion() }), [])
+  useFrame(() => {
+    if (!stand) return
+    const K = standKit
+    const obj = model.obj
+    obj.updateMatrixWorld(true)
+    obj.getWorldQuaternion(st.ow)
+    /** b 에서 child 로 가는 방향을 (모델 좌표의) dir 로 맞춘다 */
+    const aim = (b: THREE.Object3D | undefined, child: THREE.Object3D | undefined, dir: [number, number, number]) => {
+      if (!b?.parent || !child) return
+      b.getWorldPosition(st.a)
+      child.getWorldPosition(st.b)
+      st.cur.subVectors(st.b, st.a).normalize()
+      st.want.set(...dir).normalize().applyQuaternion(st.ow)
+      st.q.setFromUnitVectors(st.cur, st.want)
+      b.getWorldQuaternion(st.bw)
+      b.parent.getWorldQuaternion(st.pw)
+      b.quaternion.copy(st.pw.invert().multiply(st.q).multiply(st.bw))
+      b.updateMatrixWorld(true)
+    }
+    aim(K.abdomen, K.torso, [0, 1, 0])
+    aim(K.torso, K.neck, [0, 1, 0])
+    aim(K.neck, K.head, [0, 1, 0.04])
+    aim(K.head, K.headEnd, [0, 1, 0])
+    for (const s of K.sides) {
+      // 바깥쪽 부호: 모델 좌표에서 이 팔이 어느 쪽에 있는지
+      const out = s.upperArm ? Math.sign(obj.worldToLocal(s.upperArm.getWorldPosition(st.a)).x) || 1 : 1
+      aim(s.upperArm, s.lowerArm, [out * 0.16, -1, 0.02])
+      aim(s.lowerArm, s.palm, [out * 0.06, -1, 0.1])
+      aim(s.upperLeg, s.lowerLeg, [out * 0.05, -1, 0])
+      aim(s.lowerLeg, s.shinEnd, [0, -1, 0])
+    }
+    // 다리를 편 만큼 몸통을 들어 올려 정강이 끝이 발목 높이에 오게 한다
+    if (K.body?.parent) {
+      let endY = Infinity, footY = Infinity
+      for (const s of K.sides) {
+        if (s.shinEnd) endY = Math.min(endY, s.shinEnd.getWorldPosition(st.a).y)
+        if (s.foot) footY = Math.min(footY, s.foot.getWorldPosition(st.a).y)
+      }
+      if (Number.isFinite(endY) && Number.isFinite(footY)) {
+        K.body.parent.getWorldScale(st.b)
+        K.body.position.y += (footY - endY) / st.b.y
+        K.body.updateMatrixWorld(true)
+      }
+    }
+    // 발은 정강이 바로 아래로 (높이는 그대로)
+    for (const s of K.sides) {
+      if (!s.foot?.parent || !s.shinEnd) continue
+      const p = s.foot.parent.worldToLocal(s.shinEnd.getWorldPosition(st.a))
+      s.foot.position.x = p.x
+      s.foot.position.z = p.z
+    }
+  })
   useEffect(() => {
     // 한 번짜리 동작이 끝나면 대기 자세로 (쓰러짐은 그대로)
     const onDone = (e: { action: THREE.AnimationAction }) => {

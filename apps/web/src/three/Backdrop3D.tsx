@@ -163,7 +163,7 @@ export default function Backdrop3D({ tier = 'mid', name = '', warp = false }: { 
           <VaultDoor position={DOOR} open={warp} />
           <HoloSign name={name} />
           {[-1, 1].map((sd) => (
-            <Robot key={sd} skin={GUARD} height={1.9} armor position={[sd * 4.1, 0, DOOR[2] + 1.6]} rotationY={-sd * 0.18} />
+            <Robot key={sd} skin={GUARD} height={1.9} armor stand position={[sd * 4.1, 0, DOOR[2] + 1.6]} rotationY={-sd * 0.18} />
           ))}
           <Effects tier={tier} />
         </Suspense>
