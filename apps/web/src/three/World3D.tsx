@@ -1,9 +1,10 @@
-import { Float, Grid, MeshReflectorMaterial, Sparkles } from '@react-three/drei'
+import { Float, Grid, Line, MeshReflectorMaterial, Sparkles } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { Bloom, ChromaticAberration, EffectComposer, Noise, Vignette } from '@react-three/postprocessing'
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { Interior } from '../lib/api'
+import { VaultDoor } from './Props'
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
   const c = document.createElement('canvas')
@@ -221,6 +222,117 @@ export function HoloPlatform({ th, position = [0, 0.02, -14] }: { th: Theme; pos
   )
 }
 
+/** 둥근 구멍이 뚫린 흰 벽 (은행 정면·금고실 벽). 구멍에 금고 문이 들어간다. */
+export function ArchWall({ width, height, holeR, holeY, depth = 0.6, base = 0, color = '#f3f5ff' }: {
+  width: number; height: number; holeR: number; holeY: number; depth?: number
+  /** 벽 밑단 높이. 구멍이 바닥에 걸리면 땅속까지 내려 구멍이 벽 안에 들어가게 한다. */
+  base?: number
+  color?: string
+}) {
+  const geo = useMemo(() => {
+    const r = 0.6
+    const w = width / 2
+    const s = new THREE.Shape()
+    s.moveTo(-w, base)
+    s.lineTo(w, base)
+    s.lineTo(w, height - r)
+    s.quadraticCurveTo(w, height, w - r, height)
+    s.lineTo(-w + r, height)
+    s.quadraticCurveTo(-w, height, -w, height - r)
+    s.lineTo(-w, base)
+    const hole = new THREE.Path()
+    hole.absarc(0, holeY, holeR, 0, Math.PI * 2, true)
+    s.holes.push(hole)
+    const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 3, curveSegments: 64 })
+    g.translate(0, 0, -depth)
+    return g
+  }, [width, height, holeR, holeY, depth, base])
+  useEffect(() => () => geo.dispose(), [geo])
+  return (
+    <mesh geometry={geo} castShadow receiveShadow>
+      <meshPhysicalMaterial color={color} metalness={0.25} roughness={0.18} clearcoat={1} clearcoatRoughness={0.15} />
+    </mesh>
+  )
+}
+
+/** 홀 위를 덮는 유리 돔: 얇은 유리 껍질 + 흰 갈비뼈 + 푸른 위도선 */
+function GlassDome({ th }: { th: Theme }) {
+  const R = { x: 7.6, y: 10, z: 15 }
+  const C: [number, number, number] = [0, 6.5, -10]
+  const ribs = useMemo(() => {
+    const out: { pts: [number, number, number][]; lat: boolean }[] = []
+    // 경선: 앞뒤로 뻗는 아치
+    for (let i = 1; i < 8; i++) {
+      const phi = (i / 8) * Math.PI
+      const pts: [number, number, number][] = []
+      for (let k = 0; k <= 40; k++) {
+        const th2 = (k / 40) * Math.PI
+        pts.push([Math.cos(phi) * Math.sin(th2) * R.x, Math.sin(phi) * Math.sin(th2) * R.y, Math.cos(th2) * R.z])
+      }
+      out.push({ pts, lat: false })
+    }
+    // 위도선: 돔 높이별 고리
+    for (const h of [0.35, 0.65, 0.88]) {
+      const pts: [number, number, number][] = []
+      const rr = Math.sqrt(1 - h * h)
+      for (let k = 0; k <= 96; k++) {
+        const a = (k / 96) * Math.PI * 2
+        pts.push([Math.cos(a) * rr * R.x, h * R.y, Math.sin(a) * rr * R.z])
+      }
+      out.push({ pts, lat: true })
+    }
+    return out
+  }, [R.x, R.y, R.z])
+  return (
+    <group position={C}>
+      <mesh scale={[R.x, R.y, R.z]}>
+        <sphereGeometry args={[1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <meshPhysicalMaterial color="#dbe6ff" transparent opacity={0.1} roughness={0.05} metalness={0.1} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+      {ribs.map((r, i) => (
+        <Line key={i} points={r.pts} color={r.lat ? th.trim : '#ffffff'} lineWidth={r.lat ? 1.4 : 2.4} transparent opacity={r.lat ? 0.75 * th.glow : 0.9} />
+      ))}
+    </group>
+  )
+}
+
+/** 홀 안쪽 정중앙: 흰 금고실 벽과 살짝 열린 거대한 원형 금고 문. 틈으로 푸른 빛이 샌다. */
+function VaultSanctum({ th, z = -16 }: { th: Theme; z?: number }) {
+  const S = 1.55
+  const Y = 4.1
+  const spill = useMemo(() => canvasTex(256, 256, (g) => {
+    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128)
+    gr.addColorStop(0, 'rgba(190,215,255,0.9)')
+    gr.addColorStop(0.5, 'rgba(120,160,255,0.35)')
+    gr.addColorStop(1, 'rgba(120,160,255,0)')
+    g.fillStyle = gr
+    g.fillRect(0, 0, 256, 256)
+  }), [])
+  return (
+    <group position={[0, 0, z]}>
+      <ArchWall width={13} height={9.6} holeR={2.2 * S} holeY={Y} depth={0.8} />
+      {/* 벽 양옆 세로 빛줄 */}
+      {[-1, 1].map((sd) => (
+        <mesh key={sd} position={[sd * 5.6, 4.6, 0.1]}><boxGeometry args={[0.06, 8.2, 0.04]} /><meshBasicMaterial color={th.trim} toneMapped={false} /></mesh>
+      ))}
+      {/* 문틀 링 */}
+      <mesh position={[0, Y, 0.12]}><torusGeometry args={[2.32 * S, 0.12, 16, 128]} /><meshPhysicalMaterial color="#ffffff" metalness={0.3} roughness={0.1} clearcoat={1} /></mesh>
+      <mesh position={[0, Y, 0.2]}><torusGeometry args={[2.5 * S, 0.035, 8, 160]} /><meshBasicMaterial color={th.accent2} toneMapped={false} /></mesh>
+      {/* 받침 계단 */}
+      {[0, 1, 2].map((i) => (
+        <mesh key={i} position={[0, 0.12 + i * 0.24, 1.6 - i * 0.45]} receiveShadow>
+          <boxGeometry args={[7 - i * 1.2, 0.24, 1.2]} />
+          <meshPhysicalMaterial color="#f6f8ff" metalness={0.2} roughness={0.2} clearcoat={1} />
+        </mesh>
+      ))}
+      <VaultDoor position={[0, Y, -0.1]} open={false} scale={S} ajar={0.32} glowColor="#8fb4ff" />
+      {/* 틈새로 새는 빛 */}
+      <mesh position={[0, Y, 0.35]}><planeGeometry args={[9, 9]} /><meshBasicMaterial map={spill} transparent opacity={0.35 * th.glow} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
+      <pointLight position={[0, Y, 2]} color="#a9c4ff" intensity={16 * th.light} distance={14} />
+    </group>
+  )
+}
+
 /** 떠 있는 홀로그램 은행 이름 */
 function HoloTitle({ name, tier, th }: { name: string; tier: Interior; th: Theme }) {
   const tex = useMemo(() => canvasTex(1024, 220, (g) => {
@@ -235,8 +347,8 @@ function HoloTitle({ name, tier, th }: { name: string; tier: Interior; th: Theme
     g.fillText(`${name || '나의'} 은행`, 512, 168)
   }), [name, tier, th])
   return (
-    <mesh position={[0, 6.1, -12]}>
-      <planeGeometry args={[7.6, 1.63]} />
+    <mesh position={[0, 10.9, -15.6]}>
+      <planeGeometry args={[9.5, 2.04]} />
       <meshBasicMaterial map={tex} transparent toneMapped={false} depthWrite={false} opacity={0.95} />
     </mesh>
   )
@@ -324,7 +436,7 @@ function ExitDoors({ open, th }: { open: boolean; th: Theme }) {
   )
 }
 
-/** 잔고 등급에 따라 밝기가 바뀌는 미래 도시 속 유리 은행 홀 */
+/** 잔고 등급에 따라 밝기가 바뀌는 유리 돔 은행 홀. 창구는 반원으로 서 있고 안쪽 정중앙에 금고가 있다. */
 export function World3D({ tier, name = '', exitOpen = false }: { tier: Interior; name?: string; exitOpen?: boolean }) {
   const th = THEME[tier]
   const low = tier === 'low'
@@ -355,7 +467,9 @@ export function World3D({ tier, name = '', exitOpen = false }: { tier: Interior;
       <FloorLines th={th} />
       <GlassHall th={th} />
       <HaloArches th={th} />
-      <HoloPlatform th={th} />
+      <GlassDome th={th} />
+      <HoloPlatform th={th} position={[0, 0.02, -10]} />
+      <VaultSanctum th={th} />
       <HoloTitle name={name} tier={tier} th={th} />
       <ExitDoors open={exitOpen} th={th} />
       {!low && <WonHolo position={[-5, 4.6, -6]} color="#ffffff" />}

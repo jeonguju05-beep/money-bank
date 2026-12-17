@@ -1,16 +1,17 @@
 import { useProgress } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { BarChart3, BookOpen, LogOut } from 'lucide-react'
+import { Activity, BarChart3, BookOpen, DoorOpen, LayoutGrid, Lock, LogOut, MapPin, PiggyBank, ReceiptText, TrendingUp } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import * as THREE from 'three'
 import { signOut } from '../auth'
 import { useBank } from '../bank'
 import DialogueBox from '../components/DialogueBox'
+import { BankMap, GlassClock, GlassPanel } from '../components/GlassHud'
 import PortfolioSheet from '../components/PortfolioSheet'
 import TxSheet from '../components/TxSheet'
-import { api, post, type CounterKey, type Kind, type Kospi, type Portfolio, type TxIn, type TxOut } from '../lib/api'
-import { useCountUp, won } from '../lib/format'
+import { api, post, type CounterKey, type History, type HistoryRow, type Kind, type Kospi, type Portfolio, type TxIn, type TxOut } from '../lib/api'
+import { useCountUp, won, worthOf } from '../lib/format'
 import { sound } from '../lib/sound'
 import { Beam, Burst, Coins, CounterDesk, DataCubeFlight, Drone, Gun, Reticle } from '../three/Props'
 import { Robot, type Anim, type Mood, type Skin } from '../three/Robot'
@@ -29,6 +30,7 @@ const SKIN: Record<CounterKey, Skin> = {
   savings: { main: '#eef8ff', trim: '#a9c4e6', dark: '#0c1a33', glow: '#38bdf8', glowIntensity: 1.4 },
   installment: { main: '#8c88a8', trim: '#d6d2ee', dark: '#1a0f22', glow: '#ff2d55', glowIntensity: 3, metal: 0.85 },
 }
+const ICON = { investment: TrendingUp, savings: PiggyBank, installment: Lock } satisfies Record<CounterKey, unknown>
 const GUARD_HP = 10
 const TAUNTS = [
   '…간지럽군.', '그게 다냐?', '장갑 손상 2%. 무의미하다.', '적금은 만기까지 안 열린다.', '기다리는 자가 이긴다.',
@@ -81,6 +83,18 @@ function usePortfolio() {
     return () => clearInterval(t)
   }, [])
   return [p, setP] as const
+}
+
+/** 이번 달 최근 기록 세 줄 (홀 왼쪽 RECENT 패널) */
+function useRecent() {
+  const [rows, setRows] = useState<HistoryRow[]>([])
+  const load = useCallback(() => {
+    api<History>('/history')
+      .then((h) => setRows([...h.rows].sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id).slice(0, 3)))
+      .catch(() => {})
+  }, [])
+  useEffect(load, [load])
+  return [rows, load] as const
 }
 
 function greeting(key: CounterKey, kospi: Kospi | null, m?: Mkt): string {
@@ -191,6 +205,8 @@ export default function Hall() {
   const kospi = useKospi()
   const [pf, setPf] = usePortfolio()
   const [pfOpen, setPfOpen] = useState(false)
+  const [recent, loadRecent] = useRecent()
+  const location = useLocation()
   const mkt = marketOf(kospi, pf)
   const [phase, setPhase] = useState<Phase>({ t: 'idle' })
   const [targets, setTargets] = useState<Target[]>([])
@@ -259,6 +275,16 @@ export default function Hall() {
     setTimeout(() => setPhase({ t: 'menu', key: k }), 750)
   }
 
+  // 입구의 MY COUNTERS 에서 창구를 골라 들어왔으면 그 창구로 바로 걸어간다 (한 번만)
+  useEffect(() => {
+    const k = (location.state as { counter?: CounterKey } | null)?.counter
+    if (!k) return
+    navigate('/hall', { replace: true, state: null })
+    const t = setTimeout(() => goTo(k), 700)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const record = useCallback(async (k: CounterKey, kind: Kind, payload: TxIn): Promise<TxOut> => {
     const out = payload.items
       ? await post<TxOut>(`/counters/${k}/${kind}/batch`, { items: payload.items })
@@ -270,8 +296,9 @@ export default function Hall() {
       total_balance: out.total_balance,
       interior: out.interior,
     })
+    loadRecent()
     return out
-  }, [bank, setBank])
+  }, [bank, setBank, loadRecent])
 
   async function submitForm(k: CounterKey, kind: Kind, payload: TxIn) {
     if (kind === 'deposit') {
@@ -533,6 +560,62 @@ export default function Hall() {
         ))}
       </div>
       {hurt > 0 && raiding && <div className="hurt" key={hurt} />}
+
+      {/* 로비에서만: 레퍼런스처럼 양옆에 떠 있는 유리 패널 */}
+      <div className={`gh-hall ${lobby ? '' : 'hide'}`} aria-hidden={!lobby}>
+        <div className="gh-locate">
+          <span className="gh-eyebrow">현재 위치 · 창구 홀</span>
+          <h1>어느 창구로 가볼까요?</h1>
+        </div>
+        <aside className="gh-left">
+          <GlassPanel title="THIS MONTH" icon={<Activity size={18} />}>
+            <ul className="gm-rows">
+              <li><span>들어온 돈</span><b className="num plus">+{won(bank.month.deposited)}</b></li>
+              <li><span>털린 돈</span><b className="num minus">−{won(bank.month.robbed)}</b></li>
+              <li className="gm-worth">
+                {bank.month.robbed > 0
+                  ? (() => { const [n, c, u] = worthOf(bank.month.robbed); return <>{n} <b>{c}{u}</b> 값이 빠져나갔어요</> })()
+                  : '이번 달은 아직 금고가 무사해요'}
+              </li>
+            </ul>
+          </GlassPanel>
+          <GlassPanel title="RECENT" icon={<ReceiptText size={18} />}>
+            {recent.length ? (
+              <ul className="gr-list">
+                {recent.map((r) => (
+                  <li key={r.id}>
+                    <span className="gr-date num">{r.occurred_on.slice(5).replace('-', '.')}</span>
+                    <span className="gr-what">{r.item || r.category}<small>{r.counter_name}</small></span>
+                    <b className={`num ${r.kind === 'deposit' ? 'plus' : 'minus'}`}>{r.kind === 'deposit' ? '+' : '−'}{r.amount.toLocaleString('ko-KR')}</b>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="gr-empty">이번 달 기록이 아직 없어요</p>}
+            <Link to="/history" className="gn-more" tabIndex={lobby ? 0 : -1}>가계부에서 보기 ›</Link>
+          </GlassPanel>
+        </aside>
+        <aside className="gh-right">
+          <GlassClock />
+          <GlassPanel title="COUNTERS" icon={<LayoutGrid size={18} />}>
+            <div className="gc-grid">
+              {KEYS.map((k) => {
+                const Icon = ICON[k]
+                return (
+                  <button key={k} className="gc-item" style={{ ['--c' as string]: COLOR[k] }} onClick={() => goTo(k)} tabIndex={lobby ? 0 : -1}>
+                    <Icon size={20} /><span>{DESK[k].label}</span>
+                  </button>
+                )
+              })}
+              <Link className="gc-item" to="/history" tabIndex={lobby ? 0 : -1}><BookOpen size={20} /><span>가계부</span></Link>
+              <Link className="gc-item" to="/report" tabIndex={lobby ? 0 : -1}><BarChart3 size={20} /><span>통계</span></Link>
+              <Link className="gc-item" to="/" tabIndex={lobby ? 0 : -1}><DoorOpen size={20} /><span>정문</span></Link>
+            </div>
+          </GlassPanel>
+          <GlassPanel title="BANK MAP" icon={<MapPin size={18} />}>
+            <BankMap here={key ?? 'hall'} color={COLOR} />
+          </GlassPanel>
+        </aside>
+      </div>
 
       <header className="hud-top">
         <div className="hud-bank">

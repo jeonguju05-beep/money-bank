@@ -273,56 +273,63 @@ export function Drone({ slot, down, delay = 0, onClick }: { slot: V3; down: bool
 }
 
 /** 원형 금고 문. 열리면 안쪽 통로와 금괴가 보인다. */
-export function VaultDoor({ position, open, scale = 1 }: { position: V3; open: boolean; scale?: number }) {
+export function VaultDoor({ position, open, scale = 1, ajar = 0, glowColor = '#ffcf70' }: {
+  position: V3; open: boolean; scale?: number
+  /** 닫혀 있을 때도 살짝 열어 둘 각도(라디안). 틈으로 빛이 새어 나온다. */
+  ajar?: number
+  glowColor?: string
+}) {
   const door = useRef<THREE.Group>(null)
   const wheel = useRef<THREE.Group>(null)
   const glow = useRef<THREE.PointLight>(null)
   useFrame((_, dt) => {
     if (wheel.current) wheel.current.rotation.z += dt * (open ? 5 : 0.12)
-    if (door.current) door.current.rotation.y = THREE.MathUtils.damp(door.current.rotation.y, open ? -1.95 : 0, 2.2, dt)
-    if (glow.current) glow.current.intensity = THREE.MathUtils.damp(glow.current.intensity, open ? 40 : 3, 2, dt)
+    if (door.current) door.current.rotation.y = THREE.MathUtils.damp(door.current.rotation.y, open ? -1.95 : -ajar, 2.2, dt)
+    if (glow.current) glow.current.intensity = THREE.MathUtils.damp(glow.current.intensity, open ? 40 : ajar ? 18 : 3, 2, dt)
   })
-  const steel = <meshStandardMaterial color="#3a3556" metalness={0.95} roughness={0.22} />
+  const steel = <meshStandardMaterial color="#dfe4f5" metalness={0.7} roughness={0.18} />
   return (
     <group position={position} scale={scale}>
       {/* 문틀 */}
       <mesh position-z={-0.15} castShadow><torusGeometry args={[2.12, 0.3, 32, 96]} />{steel}</mesh>
       {Array.from({ length: 16 }, (_, i) => (
         <mesh key={i} position={[Math.cos((i / 16) * Math.PI * 2) * 2.12, Math.sin((i / 16) * Math.PI * 2) * 2.12, 0.14]}>
-          <sphereGeometry args={[0.07, 12, 12]} /><meshStandardMaterial color="#cfc9ef" metalness={1} roughness={0.2} />
+          <sphereGeometry args={[0.07, 12, 12]} /><meshStandardMaterial color="#9fc2ff" metalness={1} roughness={0.2} />
         </mesh>
       ))}
       {/* 안쪽 통로 + 금괴 */}
       <mesh position-z={-1.1} rotation-x={Math.PI / 2}>
         <cylinderGeometry args={[1.95, 1.95, 1.9, 48, 1, true]} />
-        <meshStandardMaterial color="#2a2440" metalness={0.9} roughness={0.3} side={THREE.BackSide} />
+        <meshStandardMaterial color="#5d6bb8" metalness={0.8} roughness={0.3} side={THREE.BackSide} />
       </mesh>
-      <mesh position-z={-2.04}><circleGeometry args={[1.96, 48]} /><meshStandardMaterial color="#1a1530" metalness={0.8} roughness={0.4} /></mesh>
+      <mesh position-z={-2.04}><circleGeometry args={[1.96, 48]} /><meshStandardMaterial color="#3e4a98" metalness={0.8} roughness={0.4} /></mesh>
       <GoldStack position={[0, -1.35, -1.6]} />
-      <pointLight ref={glow} position={[0, 0.4, -0.9]} color="#ffcf70" intensity={3} distance={9} />
+      <pointLight ref={glow} position={[0, 0.4, -0.9]} color={glowColor} intensity={3} distance={9} />
       {/* 문 (왼쪽 경첩) */}
       <group ref={door} position={[-1.95, 0, 0]}>
         <group position={[1.95, 0, 0]}>
-          <mesh rotation-x={Math.PI / 2} castShadow><cylinderGeometry args={[1.95, 1.95, 0.42, 64]} /><meshStandardMaterial color="#4a4470" metalness={0.95} roughness={0.2} /></mesh>
+          <mesh rotation-x={Math.PI / 2} castShadow><cylinderGeometry args={[1.95, 1.95, 0.42, 64]} /><meshPhysicalMaterial color="#f2f5ff" metalness={0.55} roughness={0.14} clearcoat={1} /></mesh>
           {[1.55, 1.05].map((r) => (
-            <mesh key={r} position-z={0.215}><ringGeometry args={[r - 0.04, r, 64]} /><meshStandardMaterial color="#6fd3e6" metalness={1} roughness={0.15} /></mesh>
+            <mesh key={r} position-z={0.215}><ringGeometry args={[r - 0.04, r, 64]} /><meshStandardMaterial color="#9fc2ff" metalness={1} roughness={0.15} /></mesh>
           ))}
-          <mesh position-z={0.22}><ringGeometry args={[1.72, 1.76, 64]} /><meshBasicMaterial color="#36e6ff" toneMapped={false} /></mesh>
+          <mesh position-z={0.22}><ringGeometry args={[1.72, 1.76, 64]} /><meshBasicMaterial color="#7fb2ff" toneMapped={false} /></mesh>
+          {/* 가운데 푸른 유리 원판 */}
+          <mesh position-z={0.218}><circleGeometry args={[1.0, 64]} /><meshPhysicalMaterial color="#9cc0ff" metalness={0.1} roughness={0.05} transparent opacity={0.6} emissive="#6f9cff" emissiveIntensity={0.35} /></mesh>
           <group ref={wheel} position-z={0.36}>
             {[0, 1, 2].map((i) => (
-              <mesh key={i} rotation-z={(i * Math.PI) / 3}><boxGeometry args={[1.7, 0.1, 0.1]} /><meshStandardMaterial color="#e2ddff" metalness={1} roughness={0.12} /></mesh>
+              <mesh key={i} rotation-z={(i * Math.PI) / 3}><boxGeometry args={[1.7, 0.1, 0.1]} /><meshStandardMaterial color="#c9d6f5" metalness={1} roughness={0.12} /></mesh>
             ))}
             {Array.from({ length: 6 }, (_, i) => (
               <mesh key={i} position={[Math.cos((i / 6) * Math.PI * 2) * 0.85, Math.sin((i / 6) * Math.PI * 2) * 0.85, 0]}>
-                <sphereGeometry args={[0.1, 14, 14]} /><meshStandardMaterial color="#e2ddff" metalness={1} roughness={0.12} />
+                <sphereGeometry args={[0.1, 14, 14]} /><meshStandardMaterial color="#c9d6f5" metalness={1} roughness={0.12} />
               </mesh>
             ))}
-            <mesh rotation-x={Math.PI / 2}><cylinderGeometry args={[0.26, 0.26, 0.16, 32]} /><meshStandardMaterial color="#f1eeff" metalness={1} roughness={0.08} /></mesh>
+            <mesh rotation-x={Math.PI / 2}><cylinderGeometry args={[0.26, 0.26, 0.16, 32]} /><meshStandardMaterial color="#ffffff" metalness={1} roughness={0.08} /></mesh>
           </group>
           {/* 잠금 볼트 */}
           {Array.from({ length: 8 }, (_, i) => (
             <mesh key={i} position={[Math.cos((i / 8) * Math.PI * 2) * 1.88, Math.sin((i / 8) * Math.PI * 2) * 1.88, 0]} rotation-z={(i / 8) * Math.PI * 2}>
-              <boxGeometry args={[0.3, 0.16, 0.3]} /><meshStandardMaterial color="#b9b2e6" metalness={1} roughness={0.2} />
+              <boxGeometry args={[0.3, 0.16, 0.3]} /><meshStandardMaterial color="#c4cdea" metalness={1} roughness={0.2} />
             </mesh>
           ))}
         </group>

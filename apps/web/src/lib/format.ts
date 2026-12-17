@@ -29,3 +29,14 @@ export function useCountUp(target: number, duration = 900): number {
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** 털린 돈을 손에 잡히는 것으로 바꿔 아쉬움이 들게: [이름, 개수 문자열, 단위] */
+export function worthOf(amount: number): [string, string, string] {
+  const items: [number, string, string][] = [
+    [1_000_000, '한 달 월세', '번'], [300_000, '제주도 왕복 항공권', '장'], [20_000, '치킨', '마리'], [4_500, '아메리카노', '잔'],
+  ]
+  const [price, name, unit] = items.find(([p]) => amount >= p) ?? items[items.length - 1]
+  const n = amount / price
+  const count = n >= 10 ? Math.round(n).toLocaleString('ko-KR') : (Math.round(n * 10) / 10).toString()
+  return [name, count, unit]
+}

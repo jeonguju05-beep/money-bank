@@ -4,7 +4,7 @@ import type { CounterKey } from '../lib/api'
 export type V3 = [number, number, number]
 
 /**
- * 1인칭 시점. 세 창구가 은행 홀 안쪽에 한 줄로 서 있고,
+ * 1인칭 시점. 세 창구가 안쪽 금고를 둘러싸고 반원으로 서 있고,
  * 카메라는 로비에서 창구 앞으로 다가간다.
  */
 export interface Layout {
@@ -17,16 +17,18 @@ export interface Layout {
 }
 
 const Z = -2.6
+/** 양옆 창구는 조금 앞으로: 금고를 둘러싼 반원 */
+const ZS = Z + 0.9
 const WIDE: Layout = {
   tall: false,
-  pads: { investment: [-4.2, 0, Z], savings: [0, 0, Z], installment: [4.2, 0, Z] },
+  pads: { investment: [-4.3, 0, ZS], savings: [0, 0, Z], installment: [4.3, 0, ZS] },
   desk: 3.2,
   cam: { pos: [0, 2.3, 9.6], look: [0, 2.15, Z], fov: 46 },
   zoom: 1,
 }
 const TALL: Layout = {
   tall: true,
-  pads: { investment: [-2.45, 0, Z], savings: [0, 0, Z], installment: [2.45, 0, Z] },
+  pads: { investment: [-2.45, 0, ZS], savings: [0, 0, Z], installment: [2.45, 0, ZS] },
   desk: 2.2,
   cam: { pos: [0, 2.2, 11.6], look: [0, 2.05, Z], fov: 58 },
   zoom: 1.3,
