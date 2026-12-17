@@ -12,14 +12,14 @@ export interface AndroidMats {
   Grey: THREE.MeshStandardMaterial // 얼굴판·손가락 같은 보조 패널
   Black: THREE.MeshStandardMaterial // 관절·목·배
   Glow: THREE.MeshBasicMaterial // 눈·귀 링·가슴 불빛
-  Eye: THREE.MeshBasicMaterial
+  /** 얼굴 LED 화면 (map 에 LedFace 텍스처를 꽂는다) */
+  Screen: THREE.MeshBasicMaterial
 }
 
 export interface Android {
   mats: AndroidMats
-  eyes: THREE.Mesh[]
-  /** 가면을 붙일 자리 (머리 뼈 좌표) */
-  maskAt: { bone: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: number } | null
+  /** 눈 위치 표시 (보이지 않음, 눈물이 여기서 떨어진다) */
+  eyes: THREE.Object3D[]
   /** 머리 꼭대기 높이 (모델 단위) */
   size: number
 }
@@ -44,7 +44,7 @@ export function buildAndroid(obj: THREE.Object3D, armor: boolean): Android {
     Grey: new THREE.MeshStandardMaterial({ color: '#c9cfdb', metalness: 0.5, roughness: 0.3 }),
     Black: new THREE.MeshStandardMaterial({ color: '#14161c', metalness: 0.7, roughness: 0.32 }),
     Glow: new THREE.MeshBasicMaterial({ color: '#5fe7ff', toneMapped: false }),
-    Eye: new THREE.MeshBasicMaterial({ color: '#a8f4ff', toneMapped: false }),
+    Screen: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
   }
   mats.Main.name = 'Main'
   const armorMat = new THREE.MeshStandardMaterial({ color: '#4a4466', metalness: 0.9, roughness: 0.3 })
@@ -121,19 +121,24 @@ export function buildAndroid(obj: THREE.Object3D, armor: boolean): Android {
   const HC: V = [0, 3.45, 0.04]
   ball('Head', HC, [0.4, 0.52, 0.45], mats.Main, 40)
   ball('Head', [0, 3.18, 0.16], [0.27, 0.22, 0.3], mats.Main, 32) // 턱
-  ball('Head', [0, 3.42, 0.3], [0.33, 0.4, 0.22], mats.Grey, 32) // 얼굴판
-  // 눈: 검은 홈 + 빛나는 눈
-  const eyes: THREE.Mesh[] = []
+  // 얼굴: 반짝이는 검은 유리판 + 그 위에 휘어진 LED 화면 (눈·코·입은 화면에 그린다)
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#05070b', metalness: 0.3, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04 })
+  ball('Head', [0, 3.42, 0.3], [0.33, 0.4, 0.22], glass, 40)
+  const screen = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 40, Math.PI / 2 - 0.95, 1.9, 0.5, 1.7), mats.Screen)
+  screen.scale.set(0.334, 0.403, 0.223)
+  attach('Head', screen, vec([0, 3.42, 0.3]), undefined, false)
+  const eyes: THREE.Object3D[] = []
   for (const sx of [-1, 1]) {
-    ball('Head', [sx * 0.15, 3.5, 0.46], [0.1, 0.055, 0.04], mats.Black, 16)
-    eyes.push(ball('Head', [sx * 0.15, 3.5, 0.49], [0.07, 0.034, 0.02], mats.Eye, 16))
+    const e = new THREE.Object3D()
+    e.position.copy(B('Head').worldToLocal(vec([sx * 0.105, 3.6, 0.5])))
+    B('Head').add(e)
+    eyes.push(e)
     // 귀: 검은 원판 + 빛 고리
     const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.09, 28), mats.Black)
     attach('Head', ear, vec([sx * 0.39, 3.47, 0.02]), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2)))
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.02, 10, 32), mats.Glow)
     attach('Head', ring, vec([sx * 0.44, 3.47, 0.02]), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)), false)
   }
-  box('Head', [0, 3.27, 0.43], [0.14, 0.012, 0.02], mats.Black) // 입선
 
   // ---------- 목 ----------
   limb('Neck', vec([0, 2.6, 0]), vec([0, 3.12, 0.02]), 0.1, mats.Black)
@@ -190,15 +195,5 @@ export function buildAndroid(obj: THREE.Object3D, armor: boolean): Android {
     }
   }
 
-  // 가면 자리: 얼굴 앞
-  const hb = B('Head')
-  hb.getWorldQuaternion(tmpQ)
-  hb.getWorldScale(tmpS)
-  const maskAt = {
-    bone: hb,
-    position: hb.worldToLocal(vec([0, 3.44, 0.52])),
-    quaternion: tmpQ.clone().invert(),
-    scale: 0.82 / tmpS.x,
-  }
-  return { mats, eyes, maskAt, size: 3.97 }
+  return { mats, eyes, size: 3.97 }
 }

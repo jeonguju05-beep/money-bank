@@ -64,7 +64,7 @@ function useKospi() {
   return k
 }
 
-/** 투자봇 가면 기준: 내 주식이 있으면 내 주식, 없으면 코스피 */
+/** 투자봇 얼굴 표정 기준: 내 주식이 있으면 내 주식, 없으면 코스피 */
 type Mkt = { available: boolean; mine: boolean; down: boolean; pct: number }
 function marketOf(kospi: Kospi | null, pf: Portfolio | null): Mkt {
   if (pf && pf.holdings.length && pf.total_value > 0) return { available: true, mine: true, down: pf.direction === 'down', pct: pf.day_change_pct }
@@ -86,14 +86,14 @@ function usePortfolio() {
 function greeting(key: CounterKey, kospi: Kospi | null, m?: Mkt): string {
   if (key === 'investment' && m?.mine) {
     return m.down
-      ? `내 주식 오늘 ${m.pct}%… 파란 우는 가면이에요. 흑.`
-      : `내 주식 오늘 +${m.pct}%! 빨간 웃는 가면 장착 완료.`
+      ? `내 주식 오늘 ${m.pct}%… 얼굴이 파랗게 울고 있어요. 흑.`
+      : `내 주식 오늘 +${m.pct}%! 얼굴 화면 빨간 웃음 ON!`
   }
   if (key === 'investment') {
-    if (!kospi?.available) return '시세 신호가 끊겼어요. 일단 웃는 가면을 쓸게요.'
+    if (!kospi?.available) return '시세 신호가 끊겼어요. 일단 웃고 있을게요.'
     return kospi.direction === 'down'
-      ? `코스피 ${kospi.change_pct}%… 오늘은 파란 우는 가면이에요.`
-      : `코스피 +${kospi.change_pct}%. 빨간 웃는 가면 장착 완료. 투자하실래요?`
+      ? `코스피 ${kospi.change_pct}%… 오늘은 얼굴이 파랗게 울고 있어요.`
+      : `코스피 +${kospi.change_pct}%. 얼굴 화면 빨간 웃음 ON! 투자하실래요?`
   }
   if (key === 'savings') return '어서 오세요. 데이터 큐브를 맡기시면 안전하게 보관해 드려요.'
   return '…적금 금고다. 만기 전엔 아무도 못 지나간다.'
@@ -412,13 +412,14 @@ export default function Hall() {
 
   function act(k: CounterKey): { anim: Anim; mood: Mood } {
     if (billKey === k) return { anim: 'Idle', mood: 'sad' }
-    if (isDown(k)) return { anim: 'Death', mood: 'surprised' }
+    if (isDown(k)) return { anim: 'Death', mood: 'dead' }
     if (raiding && phase.key === k) return k === 'installment' ? { anim: guardHit ? 'Punch' : 'Idle', mood: 'angry' } : { anim: 'No', mood: 'surprised' }
-    if (happyKey === k) return { anim: 'ThumbsUp', mood: 'none' }
-    if (phase.t === 'menu' && phase.key === k) return { anim: k === 'installment' ? 'No' : 'Wave', mood: k === 'installment' ? 'angry' : 'none' }
+    // 투자 창구는 가면 대신 얼굴 화면으로 시장을 보여준다: 오르면 빨간 웃음, 내리면 파란 울상
+    const market: Mood = k === 'investment' && mkt.available ? (mkt.down ? 'sad' : 'happy') : 'none'
+    if (happyKey === k) return { anim: 'ThumbsUp', mood: 'happy' }
+    if (phase.t === 'menu' && phase.key === k) return { anim: k === 'installment' ? 'No' : 'Wave', mood: k === 'installment' ? 'angry' : market }
     if (k === 'installment') return { anim: 'Idle', mood: 'angry' }
-    if (k === 'investment' && mkt.available && mkt.down) return { anim: 'Idle', mood: 'sad' }
-    return { anim: 'Idle', mood: 'none' }
+    return { anim: 'Idle', mood: market }
   }
   const counters = Object.fromEntries(bank.counters.map((c) => [c.key, c]))
   const guardTarget = targets.find((t) => t.kind === 'guard')
@@ -446,7 +447,6 @@ export default function Hall() {
                   skin={SKIN[k]} height={big ? HEIGHT.guard : HEIGHT.teller} armor={big}
                   kneel={billKey === k} tears={billKey === k}
                   anim={a.anim} animKey={big ? guardHit : 0} mood={a.mood} hit={big ? guardHit : 0}
-                  mask={k === 'investment' && !isDown(k) ? (mkt.available && mkt.down ? 'cry' : 'smile') : null}
                   onClick={(e) => {
                     e.stopPropagation()
                     const t = targets.find((x) => x.kind !== 'drone')

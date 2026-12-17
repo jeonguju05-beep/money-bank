@@ -1,9 +1,10 @@
 import { useAnimations, useGLTF } from '@react-three/drei'
-import { createPortal, useFrame, type ThreeEvent } from '@react-three/fiber'
+import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { buildAndroid } from './android'
+import { LedFace, type Face } from './ledFace'
 
 /** CC0 로봇 뼈대·동작 (RobotExpressive, Tomás Laulhé). public/models/LICENSE.md 참고. 겉모습은 android.ts 의 흰 안드로이드 부품. */
 export const ROBOT_URL = '/models/robot.glb'
@@ -20,44 +21,8 @@ export interface Skin {
   glowIntensity?: number
   metal?: number
 }
-export type Mood = 'none' | 'angry' | 'surprised' | 'sad'
-export type Mask = 'smile' | 'cry' | null
-
-
-function maskTexture(kind: 'smile' | 'cry') {
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const g = c.getContext('2d')!
-  const up = kind === 'smile'
-  const grad = g.createRadialGradient(128, 110, 10, 128, 128, 130)
-  grad.addColorStop(0, up ? '#ff8aa8' : '#8cc4ff')
-  grad.addColorStop(1, up ? '#e0123f' : '#1d5fd6')
-  g.fillStyle = grad
-  g.beginPath()
-  g.moveTo(20, 70)
-  g.quadraticCurveTo(128, 20, 236, 70)
-  g.quadraticCurveTo(250, 190, 128, 236)
-  g.quadraticCurveTo(6, 190, 20, 70)
-  g.fill()
-  g.strokeStyle = up ? '#3a0010' : '#021433'
-  g.lineCap = 'round'
-  g.lineWidth = 14
-  if (up) {
-    g.beginPath(); g.arc(80, 112, 22, Math.PI * 1.1, Math.PI * 1.9); g.stroke()
-    g.beginPath(); g.arc(176, 112, 22, Math.PI * 1.1, Math.PI * 1.9); g.stroke()
-    g.beginPath(); g.arc(128, 150, 42, Math.PI * 0.15, Math.PI * 0.85); g.stroke()
-  } else {
-    g.beginPath(); g.arc(80, 96, 22, Math.PI * 0.1, Math.PI * 0.9); g.stroke()
-    g.beginPath(); g.arc(176, 96, 22, Math.PI * 0.1, Math.PI * 0.9); g.stroke()
-    g.beginPath(); g.arc(128, 206, 38, Math.PI * 1.2, Math.PI * 1.8); g.stroke()
-    g.fillStyle = '#bff0ff'
-    g.beginPath(); g.ellipse(76, 150, 9, 18, 0, 0, Math.PI * 2); g.fill()
-  }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
-}
-
+/** 얼굴 LED 표정 */
+export type Mood = Face
 interface Props {
   skin: Skin
   height: number
@@ -65,7 +30,6 @@ interface Props {
   /** 같은 동작을 다시 재생하고 싶을 때 바꾼다 */
   animKey?: number
   mood?: Mood
-  mask?: Mask
   /** 금고봇: 어깨·가슴 장갑 */
   armor?: boolean
   /** 무릎 꿇고 손으로 얼굴을 감싼 자세 (고정비가 빠져나갈 때) */
@@ -79,7 +43,7 @@ interface Props {
   onClick?: (e: ThreeEvent<MouseEvent>) => void
 }
 
-export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none', mask = null, armor = false, kneel = false, tears = false, hit = 0, position, rotationY = 0, onClick }: Props) {
+export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none', armor = false, kneel = false, tears = false, hit = 0, position, rotationY = 0, onClick }: Props) {
   const { scene, animations } = useGLTF(ROBOT_URL)
   const root = useRef<THREE.Group>(null)
 
@@ -94,7 +58,9 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
     })
     const arms = (['L', 'R'] as const).map((sd) => ({ sd, upper: bone('UpperArm' + sd)!, lower: bone('LowerArm' + sd)! }))
     const android = buildAndroid(obj, armor)
-    return { obj, mats: android.mats, eyes: android.eyes, maskAt: android.maskAt, size: android.size, headBone: bone('Head'), chestBone: bone('Abdomen'), legs, arms }
+    const face = new LedFace()
+    android.mats.Screen.map = face.texture
+    return { obj, face, mats: android.mats, eyes: android.eyes, size: android.size, headBone: bone('Head'), chestBone: bone('Abdomen'), legs, arms }
   }, [scene, armor])
   const scale = height / model.size
 
@@ -107,20 +73,21 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
     Glow.color.set(skin.glow)
   }, [model, skin])
 
-  // 표정: 눈빛 색과 모양으로
+  // 표정: LED 화면에 그린다. 가끔 눈을 깜빡인다.
   useEffect(() => {
-    const eye = model.mats.Eye
-    eye.color.set(mood === 'angry' ? '#ff3355' : mood === 'sad' ? '#6fb8ff' : mood === 'surprised' ? '#ffffff' : '#a8f4ff')
-    model.eyes.forEach((e, i) => {
-      const side = i === 0 ? -1 : 1
-      const base = e.userData.base ?? (e.userData.base = e.scale.clone())
-      e.scale.copy(base)
-      e.rotation.z = 0
-      if (mood === 'angry') { e.scale.y *= 0.55; e.rotation.z = side * 0.35 }
-      if (mood === 'sad') { e.scale.y *= 0.7; e.rotation.z = -side * 0.35 }
-      if (mood === 'surprised') e.scale.multiplyScalar(1.35)
-    })
+    model.face.render(mood, false)
+    if (mood === 'dead') return
+    let t: ReturnType<typeof setTimeout>
+    const loop = () => {
+      t = setTimeout(() => {
+        model.face.render(mood, true)
+        t = setTimeout(() => { model.face.render(mood, false); loop() }, 130)
+      }, 2200 + Math.random() * 3500)
+    }
+    loop()
+    return () => clearTimeout(t)
   }, [model, mood])
+  useEffect(() => () => model.face.dispose(), [model])
 
   // 애니메이션
   const { actions, mixer } = useAnimations(animations, root)
@@ -214,7 +181,6 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
     Main.emissive.setRGB(flash.current * 1.5, flash.current * 1.2, flash.current * 1.5)
   })
 
-  const tex = useMemo(() => (mask ? maskTexture(mask) : null), [mask])
   const outer = useRef<THREE.Group>(null)
   return (
     <group ref={outer} position={position} rotation-y={rotationY} onClick={onClick}>
@@ -222,14 +188,6 @@ export function Robot({ skin, height, anim = 'Idle', animKey = 0, mood = 'none',
       <group ref={root} scale={scale}>
         <primitive object={model.obj} />
       </group>
-      {tex && model.maskAt && createPortal(
-        // 머리 뼈에 붙여 애니메이션을 따라간다
-        <mesh position={model.maskAt.position} quaternion={model.maskAt.quaternion} scale={model.maskAt.scale} renderOrder={2}>
-          <planeGeometry />
-          <meshBasicMaterial map={tex} transparent toneMapped={false} side={THREE.DoubleSide} />
-        </mesh>,
-        model.maskAt.bone,
-      )}
     </group>
   )
 }

@@ -71,7 +71,7 @@ export default function PortfolioSheet({ initial, onClose, onChange }: { initial
         <div><span>평가손익</span><b className={`num ${tone(p?.total_pl)}`}>{(p?.total_pl ?? 0) > 0 ? '+' : ''}{won(p?.total_pl ?? 0)} <small>{has ? pct(p?.total_pl_pct) : ''}</small></b></div>
         <div><span>오늘</span><b className={`num ${tone(p?.day_change_pct)}`}>{has ? pct(p?.day_change_pct) : '—'}</b></div>
       </div>
-      <p className="pf-note">오늘 내 주식이 오르면 투자봇이 빨간 웃는 가면을, 내리면 파란 우는 가면을 써요.{p?.usdkrw ? ` · 환율 ${p.usdkrw.toLocaleString()}원` : ''}</p>
+      <p className="pf-note">오늘 내 주식이 오르면 투자봇 얼굴 화면이 빨갛게 웃고, 내리면 파랗게 울어요.{p?.usdkrw ? ` · 환율 ${p.usdkrw.toLocaleString()}원` : ''}</p>
 
       {has && (
         <ul className="pf-list">
