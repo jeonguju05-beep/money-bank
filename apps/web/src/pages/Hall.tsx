@@ -441,7 +441,7 @@ export default function Hall() {
             const a = act(k)
             return (
               <group key={k}>
-                <CounterDesk position={L.pads[k]} width={L.desk} color={COLOR[k]} no={DESK[k].no} label={DESK[k].label} active={key === k} balance={counters[k]?.balance ?? 0} onClick={() => goTo(k)} />
+                <CounterDesk position={L.pads[k]} width={L.desk} color={COLOR[k]} label={DESK[k].label} active={key === k} balance={counters[k]?.balance ?? 0} onClick={() => goTo(k)} />
                 <Mover to={billKey === k ? kneelAt(k) : robotAt(k)}>
                 <Robot
                   skin={SKIN[k]} height={big ? HEIGHT.guard : HEIGHT.teller} armor={big}

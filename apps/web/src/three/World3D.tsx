@@ -18,98 +18,151 @@ export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext
 
 export const FONT = '"Pretendard Variable", Pretendard, "Malgun Gothic", system-ui, sans-serif'
 
-interface Theme { accent: string; accent2: string; wall: string; trim: string; light: number; led: number }
-const THEME: Record<Interior, Theme> = {
-  high: { accent: '#ffcf70', accent2: '#5eead4', wall: '#04121a', trim: '#67e8f9', light: 1.15, led: 1 },
-  mid: { accent: '#22d3ee', accent2: '#67e8f9', wall: '#04121a', trim: '#22d3ee', light: 1, led: 0.85 },
-  low: { accent: '#ff4d8d', accent2: '#1f7e8c', wall: '#030c12', trim: '#16606c', light: 0.6, led: 0.4 },
+export interface Theme {
+  /** 하늘 위 → 지평선 */ skyTop: string; skyMid: string; horizon: string
+  fog: string; accent: string; accent2: string; wall: string; trim: string; floor: string
+  light: number; glow: number
+}
+export const THEME: Record<Interior, Theme> = {
+  // 맑은 낮의 미래 도시 (레퍼런스: 밝은 페리윙클 하늘, 유리 고리, 흰 바닥)
+  high: { skyTop: '#5b6fe0', skyMid: '#97a8f5', horizon: '#eef1ff', fog: '#c9d2ff', accent: '#ffd98a', accent2: '#7fb2ff', wall: '#dfe5ff', trim: '#8fc0ff', floor: '#aab6ec', light: 1.15, glow: 1 },
+  mid: { skyTop: '#4a5bc8', skyMid: '#8494e6', horizon: '#dde3ff', fog: '#b8c2f5', accent: '#9fd0ff', accent2: '#7aa8ff', wall: '#d3dafa', trim: '#86b4ff', floor: '#a2aee6', light: 1, glow: 0.85 },
+  // 절전 모드: 해 진 뒤 어두운 보랏빛, 경고등
+  low: { skyTop: '#141838', skyMid: '#2a2f66', horizon: '#5a5f9e', fog: '#3a3f7a', accent: '#ff5c8a', accent2: '#6f7fd6', wall: '#3b4074', trim: '#6c78c8', floor: '#3a3f72', light: 0.55, glow: 0.45 },
 }
 
-/** 서버 랙 앞면: 촘촘한 LED 점과 막대 (발광 맵) */
-function ledTexture(seed: number, density: number) {
-  let x = seed
-  const r = () => ((x = (x * 16807) % 2147483647) - 1) / 2147483646
-  const t = canvasTex(128, 512, (g) => {
-    g.fillStyle = '#000'
-    g.fillRect(0, 0, 128, 512)
-    for (let y = 4; y < 512; y += 12) {
-      // 랙 유닛 테두리
-      g.fillStyle = 'rgba(80,200,230,0.10)'
-      g.fillRect(6, y + 10, 116, 1)
-      if (r() > density) continue
-      const kind = r()
-      if (kind < 0.45) {
-        for (let i = 0; i < 6; i++) if (r() > 0.35) { g.fillStyle = r() > 0.3 ? '#bff8ff' : '#2fd9f2'; g.fillRect(10 + i * 7, y + 3, 3, 3) }
-      } else if (kind < 0.8) {
-        g.fillStyle = r() > 0.5 ? '#e9fdff' : '#38e1f7'
-        g.fillRect(12 + r() * 40, y + 4, 14 + r() * 50, 2)
-      } else {
-        for (let i = 0; i < 14; i++) for (let j = 0; j < 2; j++) if (r() > 0.5) { g.fillStyle = '#9af3ff'; g.fillRect(60 + i * 4, y + 2 + j * 4, 2, 2) }
-      }
+const rng = (seed: number) => { let x = seed; return () => ((x = (x * 16807) % 2147483647) - 1) / 2147483646 }
+
+/** 하늘: 위는 짙은 페리윙클, 지평선은 하얗게. 옅은 구름 띠. */
+export function Sky({ th }: { th: Theme }) {
+  const tex = useMemo(() => canvasTex(16, 512, (g) => {
+    const gr = g.createLinearGradient(0, 0, 0, 512)
+    gr.addColorStop(0, th.skyTop)
+    gr.addColorStop(0.32, th.skyMid)
+    gr.addColorStop(0.5, th.horizon)
+    gr.addColorStop(0.56, th.horizon)
+    gr.addColorStop(1, th.skyMid)
+    g.fillStyle = gr
+    g.fillRect(0, 0, 16, 512)
+  }), [th])
+  const cloud = useMemo(() => canvasTex(512, 256, (g) => {
+    const r = rng(5)
+    for (let i = 0; i < 26; i++) {
+      const x = r() * 512, y = 120 + (r() - 0.5) * 90, rad = 30 + r() * 70
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad)
+      gr.addColorStop(0, 'rgba(255,255,255,0.55)')
+      gr.addColorStop(1, 'rgba(255,255,255,0)')
+      g.fillStyle = gr
+      g.fillRect(x - rad, y - rad, rad * 2, rad * 2)
     }
-  })
-  t.wrapT = THREE.RepeatWrapping
-  return t
-}
-
-/** 복도 양옆의 서버 랙 줄. LED는 무늬를 계단식으로 옮겨 깜빡이는 것처럼 보이게. */
-function RackRows({ th, x = 6.9 }: { th: Theme; x?: number }) {
-  const Z0 = 10, Z1 = -66, STEP = 1.32
-  const variants = useMemo(() => [ledTexture(7, 0.85), ledTexture(19, 0.65), ledTexture(41, 0.75)], [])
-  const slots = useMemo(() => {
-    const out: [number, number, number][][] = [[], [], []]
-    let i = 0
-    for (const side of [-1, 1]) for (let z = Z0; z > Z1; z -= STEP) { out[i % 3].push([side * x, 3.2, z]); i++ }
-    return out
-  }, [x])
-  const refs = [useRef<THREE.InstancedMesh>(null), useRef<THREE.InstancedMesh>(null), useRef<THREE.InstancedMesh>(null)]
-  useLayoutEffect(() => {
-    const m = new THREE.Matrix4()
-    refs.forEach((ref, v) => {
-      slots[v].forEach((p, i) => ref.current?.setMatrixAt(i, m.makeTranslation(...p)))
-      if (ref.current) ref.current.instanceMatrix.needsUpdate = true
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slots])
-  const tick = useRef(0)
-  useFrame((_, dt) => {
-    tick.current += dt
-    if (tick.current < 0.22) return
-    tick.current = 0
-    const v = variants[Math.floor(Math.random() * 3)]
-    v.offset.y = Math.floor(Math.random() * 40) / 42.67
-  })
+  }), [])
   return (
     <group>
-      {refs.map((ref, v) => (
-        <instancedMesh key={v} ref={ref} args={[undefined, undefined, slots[v].length]} castShadow receiveShadow>
-          <boxGeometry args={[1.25, 6.4, 1.26]} />
-          <meshStandardMaterial color="#071820" metalness={0.85} roughness={0.35} emissive="#ffffff" emissiveMap={variants[v]} emissiveIntensity={1.1 * th.led} />
-        </instancedMesh>
+      <mesh>
+        <sphereGeometry args={[150, 32, 24]} />
+        <meshBasicMaterial map={tex} side={THREE.BackSide} fog={false} depthWrite={false} />
+      </mesh>
+      {[[-60, 26, -120, 120], [55, 34, -125, 140], [0, 44, -135, 110]].map(([x, y, z, w], i) => (
+        <mesh key={i} position={[x, y, z]}>
+          <planeGeometry args={[w, w * 0.32]} />
+          <meshBasicMaterial map={cloud} transparent fog={false} depthWrite={false} opacity={th.glow * 0.8} />
+        </mesh>
       ))}
     </group>
   )
 }
 
-/** 천장 빛줄기 + 복도를 따라 늘어선 게이트 프레임 */
-function Ceiling({ th, low, x = 6.9 }: { th: Theme; low: boolean; x?: number }) {
-  const strips = [-4.4, -1.5, 1.5, 4.4]
-  const gates = useMemo(() => { const g: number[] = []; for (let z = 8; z > -66; z -= 5.28) g.push(z); return g }, [])
-  const inner = x - 0.7
+/** 창문 불빛 무늬 (유리 빌딩 표면) */
+function windowTexture(seed: number) {
+  const r = rng(seed)
+  const t = canvasTex(64, 256, (g) => {
+    g.fillStyle = '#000'
+    g.fillRect(0, 0, 64, 256)
+    for (let y = 2; y < 256; y += 6) for (let x = 2; x < 64; x += 5) {
+      if (r() < 0.45) continue
+      g.fillStyle = r() > 0.8 ? '#ffffff' : '#9cc0ff'
+      g.globalAlpha = 0.25 + r() * 0.5
+      g.fillRect(x, y, 3, 3)
+    }
+    g.globalAlpha = 1
+    // 세로 유리 띠
+    g.fillStyle = 'rgba(255,255,255,0.35)'
+    g.fillRect(30, 0, 2, 256)
+  })
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  return t
+}
+
+/** 홀 밖으로 보이는 미래 도시: 유리 타워 숲 + 원반 전망대 */
+export function City({ th }: { th: Theme }) {
+  const win = useMemo(() => windowTexture(11), [])
+  const towers = useMemo(() => {
+    const r = rng(23)
+    const out: { p: THREE.Vector3; s: THREE.Vector3; round: boolean }[] = []
+    for (let i = 0; i < 90; i++) {
+      const side = r() < 0.5 ? -1 : 1
+      // 홀 양옆 뒤쪽 + 정면 먼 곳
+      const far = r() < 0.4
+      const x = far ? (r() - 0.5) * 120 : side * (16 + r() * 50)
+      const z = far ? -80 - r() * 40 : -10 - r() * 90
+      const h = 10 + Math.pow(r(), 1.6) * 55
+      const w = 3 + r() * 6
+      out.push({ p: new THREE.Vector3(x, h / 2 - 2, z), s: new THREE.Vector3(w, h, w * (0.7 + r() * 0.6)), round: r() < 0.35 })
+    }
+    return out
+  }, [])
+  const boxRef = useRef<THREE.InstancedMesh>(null)
+  const cylRef = useRef<THREE.InstancedMesh>(null)
+  const boxes = towers.filter((t) => !t.round)
+  const cyls = towers.filter((t) => t.round)
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion()
+    boxes.forEach((t, i) => boxRef.current?.setMatrixAt(i, m.compose(t.p, q, t.s)))
+    cyls.forEach((t, i) => cylRef.current?.setMatrixAt(i, m.compose(t.p, q, t.s)))
+    if (boxRef.current) boxRef.current.instanceMatrix.needsUpdate = true
+    if (cylRef.current) cylRef.current.instanceMatrix.needsUpdate = true
+  }, [boxes, cyls])
+  const mat = <meshStandardMaterial color={th.wall} metalness={0.55} roughness={0.25} emissive="#ffffff" emissiveMap={win} emissiveIntensity={0.35 * th.glow + (th.glow < 0.5 ? 0.5 : 0)} />
+  // 원반 전망대 (레퍼런스의 떠 있는 원형 데크)
+  const decks = useMemo(() => {
+    const r = rng(77)
+    return Array.from({ length: 7 }, () => ({ x: (r() < 0.5 ? -1 : 1) * (18 + r() * 30), y: 8 + r() * 22, z: -30 - r() * 60, rad: 3 + r() * 4 }))
+  }, [])
   return (
     <group>
-      <mesh position={[0, 7.05, -28]} rotation-x={Math.PI / 2}><planeGeometry args={[2 * x + 2, 82]} /><meshStandardMaterial color="#030d13" side={THREE.DoubleSide} /></mesh>
-      {strips.map((sx, i) => (
-        <mesh key={sx} position={[sx, 6.98, -28]}>
-          <boxGeometry args={[0.2, 0.05, 80]} />
-          <meshBasicMaterial color={i % 3 === 0 ? th.accent2 : '#c9fbff'} toneMapped={false} transparent opacity={low && i % 2 ? 0.12 : 1} />
-        </mesh>
+      <instancedMesh ref={boxRef} args={[undefined, undefined, boxes.length]}><boxGeometry />{mat}</instancedMesh>
+      <instancedMesh ref={cylRef} args={[undefined, undefined, cyls.length]}><cylinderGeometry args={[0.5, 0.5, 1, 20]} />{mat}</instancedMesh>
+      {decks.map((d, i) => (
+        <group key={i} position={[d.x, d.y, d.z]}>
+          <mesh><cylinderGeometry args={[d.rad, d.rad * 0.7, 0.6, 32]} /><meshStandardMaterial color="#f4f6ff" metalness={0.4} roughness={0.2} /></mesh>
+          <mesh position-y={-0.32} rotation-x={Math.PI / 2}><torusGeometry args={[d.rad * 0.85, 0.08, 8, 48]} /><meshBasicMaterial color={th.accent2} toneMapped={false} /></mesh>
+          <mesh position-y={-d.y / 2}><cylinderGeometry args={[0.35, 0.5, d.y, 12]} /><meshStandardMaterial color={th.wall} metalness={0.5} roughness={0.3} /></mesh>
+        </group>
       ))}
-      {gates.map((z) => (
-        <group key={z} position-z={z}>
-          <mesh position={[0, 6.7, 0]}><boxGeometry args={[2 * inner, 0.07, 0.07]} /><meshBasicMaterial color={th.trim} toneMapped={false} /></mesh>
-          {[-1, 1].map((sd) => (
-            <mesh key={sd} position={[sd * inner, 3.35, 0]}><boxGeometry args={[0.07, 6.7, 0.07]} /><meshBasicMaterial color={th.trim} toneMapped={false} /></mesh>
+    </group>
+  )
+}
+
+/** 홀 양옆: 흰 기둥 + 큰 유리창 (밖의 도시가 비친다) */
+function GlassHall({ th, x = 7.4 }: { th: Theme; x?: number }) {
+  const cols = useMemo(() => { const c: number[] = []; for (let z = 8; z > -60; z -= 6) c.push(z); return c }, [])
+  return (
+    <group>
+      {[-1, 1].map((sd) => (
+        <group key={sd}>
+          {/* 유리창 */}
+          <mesh position={[sd * x, 4, -26]} rotation-y={-sd * Math.PI / 2}>
+            <planeGeometry args={[72, 8]} />
+            <meshPhysicalMaterial color="#cfe0ff" transparent opacity={0.12} metalness={0.2} roughness={0.05} side={THREE.DoubleSide} depthWrite={false} />
+          </mesh>
+          {/* 아래 흰 턱 + 빛줄 */}
+          <mesh position={[sd * x, 0.25, -26]}><boxGeometry args={[0.6, 0.5, 72]} /><meshStandardMaterial color="#f2f4ff" metalness={0.3} roughness={0.25} /></mesh>
+          <mesh position={[sd * (x - 0.31), 0.5, -26]}><boxGeometry args={[0.02, 0.03, 72]} /><meshBasicMaterial color={th.trim} toneMapped={false} /></mesh>
+          {cols.map((z) => (
+            <group key={z} position={[sd * x, 0, z]}>
+              <mesh position-y={4} castShadow><boxGeometry args={[0.45, 8, 0.45]} /><meshStandardMaterial color="#eef1ff" metalness={0.35} roughness={0.2} /></mesh>
+              <mesh position={[-sd * 0.235, 4, 0]}><boxGeometry args={[0.02, 7.4, 0.06]} /><meshBasicMaterial color={th.trim} toneMapped={false} transparent opacity={0.9} /></mesh>
+            </group>
           ))}
         </group>
       ))}
@@ -117,51 +170,86 @@ function Ceiling({ th, low, x = 6.9 }: { th: Theme; low: boolean; x?: number }) 
   )
 }
 
-/** 복도 끝의 빛 */
-function EndGlow({ th }: { th: Theme }) {
-  const tex = useMemo(() => canvasTex(256, 256, (g) => {
-    const gr = g.createRadialGradient(128, 128, 4, 128, 128, 128)
-    gr.addColorStop(0, 'rgba(235,255,255,1)')
-    gr.addColorStop(0.25, 'rgba(120,240,255,0.65)')
-    gr.addColorStop(1, 'rgba(0,120,160,0)')
+/** 머리 위 유리 고리 아치 (레퍼런스의 둥근 홀로 프레임) */
+export function HaloArches({ th }: { th: Theme }) {
+  const ring = useRef<THREE.Group>(null)
+  useFrame((_, dt) => { if (ring.current) ring.current.rotation.z += dt * 0.03 })
+  const arches = [-6, -18, -32]
+  return (
+    <group>
+      {arches.map((z, i) => (
+        <group key={z} position={[0, 2.5, z]}>
+          <mesh><torusGeometry args={[8.6 + i * 0.6, 0.32, 16, 96, Math.PI]} /><meshPhysicalMaterial color="#f5f7ff" metalness={0.3} roughness={0.12} clearcoat={1} transparent opacity={0.92} /></mesh>
+          <mesh position-z={0.33}><torusGeometry args={[8.6 + i * 0.6, 0.05, 8, 128, Math.PI]} /><meshBasicMaterial color={th.accent2} toneMapped={false} transparent opacity={0.95 * th.glow} /></mesh>
+          <mesh position-z={-0.33}><torusGeometry args={[8.6 + i * 0.6, 0.03, 8, 128, Math.PI]} /><meshBasicMaterial color="#ffffff" toneMapped={false} transparent opacity={0.7 * th.glow} /></mesh>
+        </group>
+      ))}
+      {/* 천장 위 커다란 빛 고리 */}
+      <group ref={ring} position={[0, 13, -12]} rotation-x={Math.PI / 2}>
+        <mesh><torusGeometry args={[11, 0.12, 8, 160]} /><meshBasicMaterial color="#ffffff" toneMapped={false} transparent opacity={0.65 * th.glow} /></mesh>
+        <mesh><torusGeometry args={[13.5, 0.06, 8, 160]} /><meshBasicMaterial color={th.accent2} toneMapped={false} transparent opacity={0.6 * th.glow} /></mesh>
+      </group>
+    </group>
+  )
+}
+
+/** 창구 뒤쪽 바닥의 원형 홀로 플랫폼 */
+export function HoloPlatform({ th, position = [0, 0.02, -14] }: { th: Theme; position?: [number, number, number] }) {
+  const disc = useRef<THREE.Group>(null)
+  useFrame(({ clock }) => { if (disc.current) disc.current.rotation.y = clock.elapsedTime * 0.15 })
+  const tex = useMemo(() => canvasTex(512, 512, (g) => {
+    const gr = g.createRadialGradient(256, 256, 0, 256, 256, 256)
+    gr.addColorStop(0, 'rgba(255,255,255,0.95)')
+    gr.addColorStop(0.35, 'rgba(170,200,255,0.55)')
+    gr.addColorStop(1, 'rgba(120,150,255,0)')
     g.fillStyle = gr
-    g.fillRect(0, 0, 256, 256)
+    g.fillRect(0, 0, 512, 512)
+    g.strokeStyle = 'rgba(255,255,255,0.8)'
+    for (const [rad, w] of [[120, 3], [170, 2], [220, 4]]) { g.lineWidth = w; g.beginPath(); g.arc(256, 256, rad, 0, Math.PI * 2); g.stroke() }
   }), [])
   return (
-    <mesh position={[0, 3.2, -64]}>
-      <planeGeometry args={[22, 14]} />
-      <meshBasicMaterial map={tex} transparent toneMapped={false} fog={false} depthWrite={false} color={th.accent2} opacity={0.9} />
-    </mesh>
+    <group position={position}>
+      <mesh rotation-x={-Math.PI / 2}><circleGeometry args={[5, 64]} /><meshBasicMaterial map={tex} transparent toneMapped={false} depthWrite={false} opacity={th.glow} /></mesh>
+      <group ref={disc}>
+        {[3.2, 4.2].map((r, i) => (
+          <mesh key={r} position-y={0.12 + i * 0.1} rotation-x={Math.PI / 2}><torusGeometry args={[r, 0.04, 8, 96]} /><meshBasicMaterial color={i ? th.accent2 : '#ffffff'} toneMapped={false} /></mesh>
+        ))}
+      </group>
+      {/* 빛 기둥 */}
+      <mesh position-y={3}><cylinderGeometry args={[2.6, 3.2, 6, 48, 1, true]} /><meshBasicMaterial color="#cfe0ff" transparent opacity={0.12 * th.glow} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} /></mesh>
+    </group>
   )
 }
 
-/** 떠 있는 홀로그램 은행 이름 (복도를 가리지 않게 투명) */
+/** 떠 있는 홀로그램 은행 이름 */
 function HoloTitle({ name, tier, th }: { name: string; tier: Interior; th: Theme }) {
-  const tex = useMemo(() => canvasTex(1024, 200, (g) => {
+  const tex = useMemo(() => canvasTex(1024, 220, (g) => {
     g.textAlign = 'center'
-    g.fillStyle = th.accent2
-    g.font = `700 30px ${FONT}`
-    g.fillText(tier === 'low' ? 'POWER SAVING MODE' : 'DIGITAL ASSET BANK', 512, 44)
-    g.fillStyle = '#f2feff'
-    g.font = `800 110px ${FONT}`
-    g.fillText(`${name || '나의'} 은행`, 512, 162)
+    g.fillStyle = tier === 'low' ? th.accent : '#e8efff'
+    g.font = `600 30px ${FONT}`
+    g.fillText(tier === 'low' ? 'POWER SAVING MODE' : 'DIGITAL ASSET BANK', 512, 46)
+    g.shadowColor = '#7fa8ff'
+    g.shadowBlur = 24
+    g.fillStyle = '#ffffff'
+    g.font = `800 112px ${FONT}`
+    g.fillText(`${name || '나의'} 은행`, 512, 168)
   }), [name, tier, th])
   return (
-    <mesh position={[0, 5.55, -7]}>
-      <planeGeometry args={[6.4, 1.25]} />
-      <meshBasicMaterial map={tex} transparent toneMapped={false} depthWrite={false} opacity={0.85} />
+    <mesh position={[0, 6.1, -12]}>
+      <planeGeometry args={[7.6, 1.63]} />
+      <meshBasicMaterial map={tex} transparent toneMapped={false} depthWrite={false} opacity={0.95} />
     </mesh>
   )
 }
 
-/** 바닥 빛줄 */
+/** 바닥 빛길 */
 function FloorLines({ th }: { th: Theme }) {
   return (
     <group>
-      {[-5.9, -3.6, -1.2, 1.2, 3.6, 5.9].map((x, i) => (
-        <mesh key={x} position={[x, 0.012, -28]}>
-          <boxGeometry args={[i === 0 || i === 5 ? 0.08 : 0.035, 0.01, 80]} />
-          <meshBasicMaterial color={i === 0 || i === 5 ? th.trim : '#0f5a68'} toneMapped={false} />
+      {[-5.6, -2.2, 2.2, 5.6].map((x, i) => (
+        <mesh key={x} position={[x, 0.012, -26]}>
+          <boxGeometry args={[i === 0 || i === 3 ? 0.07 : 0.04, 0.01, 72]} />
+          <meshBasicMaterial color={i === 0 || i === 3 ? th.trim : '#ffffff'} toneMapped={false} transparent opacity={0.85} />
         </mesh>
       ))}
     </group>
@@ -236,40 +324,43 @@ function ExitDoors({ open, th }: { open: boolean; th: Theme }) {
   )
 }
 
-/** 잔고 등급에 따라 밝기가 바뀌는 데이터센터형 디지털 은행: 서버 랙 복도 */
+/** 잔고 등급에 따라 밝기가 바뀌는 미래 도시 속 유리 은행 홀 */
 export function World3D({ tier, name = '', exitOpen = false }: { tier: Interior; name?: string; exitOpen?: boolean }) {
   const th = THEME[tier]
   const low = tier === 'low'
   const high = tier === 'high'
   return (
     <>
-      <color attach="background" args={['#020a10']} />
-      <fog attach="fog" args={['#03161e', 12, 66]} />
-      <ambientLight intensity={0.3 * th.light} color="#8fe9ff" />
-      <hemisphereLight args={['#a5f3fc', '#020a10', 0.5 * th.light]} />
-      <directionalLight position={[3, 9, 9]} intensity={1.2 * th.light} color="#eafcff" castShadow shadow-mapSize={[1024, 1024]} />
-      <pointLight position={[0, 5, -20]} color="#22d3ee" intensity={30 * th.light} distance={40} />
-      {low && <pointLight position={[0, 6, 0]} color="#ff2d55" intensity={5} distance={14} />}
+      <color attach="background" args={[th.horizon]} />
+      <fog attach="fog" args={[th.fog, 22, 140]} />
+      <ambientLight intensity={0.55 * th.light} color="#e6ebff" />
+      <hemisphereLight args={[th.skyMid, th.floor, 0.9 * th.light]} />
+      <directionalLight position={[6, 14, 10]} intensity={1.6 * th.light} color="#fff8ee" castShadow shadow-mapSize={[1024, 1024]} />
+      <pointLight position={[0, 5, -14]} color="#a9c4ff" intensity={22 * th.light} distance={30} />
+      {low && <pointLight position={[0, 6, 0]} color="#ff2d55" intensity={6} distance={14} />}
 
+      <Sky th={th} />
+      <City th={th} />
       <mesh rotation-x={-Math.PI / 2} position-z={-26} receiveShadow>
-        <planeGeometry args={[16, 84]} />
+        <planeGeometry args={[15, 76]} />
         <MeshReflectorMaterial
-          blur={[200, 60]} resolution={512} mixBlur={0.8} mixStrength={low ? 8 : 26} roughness={0.75} depthScale={1}
-          minDepthThreshold={0.4} maxDepthThreshold={1.4} color="#04141b" metalness={0.6} mirror={0.6}
+          blur={[300, 80]} resolution={512} mixBlur={0.9} mixStrength={low ? 5 : 4} roughness={0.7} depthScale={1}
+          minDepthThreshold={0.4} maxDepthThreshold={1.4} color={th.floor} metalness={0.3} mirror={0.35}
         />
       </mesh>
-      <Grid position={[0, 0.01, 0]} args={[16, 84]} cellSize={0.66} cellThickness={0.35} cellColor="#0a2a33" sectionSize={5.28} sectionThickness={0.8}
-        sectionColor={low ? '#0c3038' : '#12606e'} fadeDistance={60} fadeStrength={1.5} infiniteGrid />
+      {/* 홀 밖 바닥 (도시 광장) */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, -40]}><planeGeometry args={[300, 300]} /><meshStandardMaterial color={th.wall} metalness={0.2} roughness={0.6} /></mesh>
+      <Grid position={[0, 0.01, 0]} args={[15, 76]} cellSize={0.75} cellThickness={0.3} cellColor={low ? '#4a4f8a' : '#c3cdfa'} sectionSize={6} sectionThickness={0.7}
+        sectionColor={low ? '#6c78c8' : '#ffffff'} fadeDistance={55} fadeStrength={1.5} infiniteGrid={false} />
       <FloorLines th={th} />
-
-      <RackRows th={th} />
-      <Ceiling th={th} low={low} />
-      <EndGlow th={th} />
+      <GlassHall th={th} />
+      <HaloArches th={th} />
+      <HoloPlatform th={th} />
       <HoloTitle name={name} tier={tier} th={th} />
       <ExitDoors open={exitOpen} th={th} />
-      {!low && <WonHolo position={[-5, 4.6, -5]} color={th.accent2} />}
-      {high && <WonHolo position={[5.2, 4.9, -6]} color={th.accent} />}
-      <Sparkles count={low ? 30 : 110} scale={[11, 6, 50]} position={[0, 3.2, -18]} size={2} speed={0.3} color="#a5f3fc" opacity={0.7} />
+      {!low && <WonHolo position={[-5, 4.6, -6]} color="#ffffff" />}
+      {high && <WonHolo position={[5.2, 4.9, -7]} color={th.accent} />}
+      <Sparkles count={low ? 30 : 90} scale={[12, 7, 40]} position={[0, 3.5, -16]} size={2.4} speed={0.3} color="#ffffff" opacity={0.8} />
     </>
   )
 }
@@ -278,8 +369,8 @@ export function World3D({ tier, name = '', exitOpen = false }: { tier: Interior;
 export function Effects({ tier, alarm }: { tier: Interior; alarm?: boolean }) {
   const offset = useMemo(() => new THREE.Vector2(0.0011, 0.0007), [])
   const fx = [
-    <Bloom key="b" mipmapBlur intensity={tier === 'high' ? 0.85 : 0.7} luminanceThreshold={0.72} luminanceSmoothing={0.25} />,
-    <Vignette key="v" darkness={0.6} offset={0.28} />,
+    <Bloom key="b" mipmapBlur intensity={tier === 'low' ? 0.7 : 0.45} luminanceThreshold={tier === 'low' ? 0.72 : 0.92} luminanceSmoothing={0.2} />,
+    <Vignette key="v" darkness={tier === 'low' ? 0.6 : 0.32} offset={0.3} />,
   ]
   if (tier === 'low') {
     // 절전 모드는 화면을 흔들지 않고 살짝 거친 질감만

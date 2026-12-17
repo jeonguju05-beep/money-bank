@@ -72,8 +72,8 @@ function BalanceBoard({ balance, label, color, width, active }: { balance: numbe
   )
 }
 
-export function CounterDesk({ position, width, color, no, label, active, balance, onClick }: {
-  position: V3; width: number; color: string; no: string; label: string; active?: boolean; balance?: number; onClick?: () => void
+export function CounterDesk({ position, width, color, label, active, balance, onClick }: {
+  position: V3; width: number; color: string; label: string; active?: boolean; balance?: number; onClick?: () => void
 }) {
   const back = useMemo(() => canvasTex(256, 256, (g) => {
     const gr = g.createRadialGradient(128, 110, 10, 128, 128, 150)
@@ -83,16 +83,19 @@ export function CounterDesk({ position, width, color, no, label, active, balance
     g.fillStyle = gr
     g.fillRect(0, 0, 256, 256)
   }), [color])
+  // 데스크 앞 유리 명판: 번호 없이 창구 이름만
   const front = useMemo(() => canvasTex(512, 160, (g) => {
-    g.fillStyle = '#100b2a'
-    g.fillRect(0, 0, 512, 160)
+    const gr = g.createLinearGradient(0, 0, 0, 160)
+    gr.addColorStop(0, 'rgba(255,255,255,0.85)')
+    gr.addColorStop(1, 'rgba(214,224,255,0.75)')
+    g.fillStyle = gr
+    g.beginPath(); g.roundRect(4, 4, 504, 152, 40); g.fill()
+    g.strokeStyle = color; g.lineWidth = 5; g.stroke()
+    g.textAlign = 'center'
     g.fillStyle = color
-    g.font = `800 76px ${FONT}`
-    g.fillText(no, 28, 104)
-    g.fillStyle = 'rgba(255,255,255,0.9)'
-    g.font = `700 54px ${FONT}`
-    g.fillText(label, 150, 100)
-  }), [color, no, label])
+    g.font = `800 78px ${FONT}`
+    g.fillText(label, 256, 108)
+  }), [color, label])
   const edge = useRef<THREE.MeshBasicMaterial>(null)
   useFrame(({ clock }) => { if (edge.current) edge.current.opacity = active ? 0.75 + Math.sin(clock.elapsedTime * 5) * 0.25 : 0.7 })
   const w = width
@@ -104,26 +107,26 @@ export function CounterDesk({ position, width, color, no, label, active, balance
       onPointerOut={() => { document.body.style.cursor = '' }}
     >
       {/* 로봇이 서는 단 */}
-      <mesh position={[0, 0.225, -0.3]} receiveShadow><boxGeometry args={[w - 0.2, 0.45, 1.3]} /><meshStandardMaterial color="#140f30" metalness={0.7} roughness={0.4} /></mesh>
+      <mesh position={[0, 0.225, -0.3]} receiveShadow><boxGeometry args={[w - 0.2, 0.45, 1.3]} /><meshStandardMaterial color="#e9edff" metalness={0.3} roughness={0.3} /></mesh>
       {/* 뒤쪽 조명 패널 */}
-      <mesh position={[0, 1.95, -1.05]}><planeGeometry args={[w - 0.3, 2.9]} /><meshStandardMaterial color="#0d0a24" metalness={0.5} roughness={0.5} /></mesh>
+      <mesh position={[0, 1.95, -1.05]}><planeGeometry args={[w - 0.3, 2.9]} /><meshStandardMaterial color="#262c6e" metalness={0.4} roughness={0.35} /></mesh>
       <mesh position={[0, 1.95, -1.04]}><planeGeometry args={[w - 0.3, 2.9]} /><meshBasicMaterial map={back} transparent toneMapped={false} depthWrite={false} opacity={active ? 0.9 : 0.6} /></mesh>
       {balance !== undefined && <BalanceBoard balance={balance} label={label} color={color} width={w} active={active} />}
       {/* 칸막이 기둥 */}
       {[-1, 1].map((sx) => (
         <group key={sx} position={[sx * (w / 2), 0, 0]}>
-          <mesh position={[0, 1.7, -0.3]} castShadow><boxGeometry args={[0.1, 3.4, 1.0]} /><meshStandardMaterial color="#1a1440" metalness={0.8} roughness={0.3} /></mesh>
+          <mesh position={[0, 1.7, -0.3]} castShadow><boxGeometry args={[0.12, 3.4, 1.0]} /><meshPhysicalMaterial color="#f4f6ff" metalness={0.3} roughness={0.18} clearcoat={1} /></mesh>
           <mesh position={[0, 1.7, 0.21]}><boxGeometry args={[0.03, 3.3, 0.02]} /><meshBasicMaterial color={color} toneMapped={false} /></mesh>
         </group>
       ))}
       {/* 상단 간판 띠 */}
-      <mesh position={[0, 3.45, -0.3]}><boxGeometry args={[w + 0.1, 0.14, 1.0]} /><meshStandardMaterial color="#1a1440" metalness={0.8} roughness={0.3} /></mesh>
+      <mesh position={[0, 3.45, -0.3]}><boxGeometry args={[w + 0.1, 0.14, 1.0]} /><meshPhysicalMaterial color="#f4f6ff" metalness={0.3} roughness={0.18} clearcoat={1} /></mesh>
       <mesh position={[0, 3.45, 0.205]}><planeGeometry args={[w + 0.1, 0.04]} /><meshBasicMaterial color={color} toneMapped={false} /></mesh>
       {/* 데스크 */}
-      <mesh position={[0, 0.41, 0.95]} castShadow receiveShadow><boxGeometry args={[w - 0.16, 0.82, 0.6]} /><meshStandardMaterial color="#18123a" metalness={0.6} roughness={0.35} /></mesh>
-      <mesh position={[0, 0.845, 0.92]} castShadow><boxGeometry args={[w - 0.1, 0.05, 0.8]} /><meshStandardMaterial color="#d9d4ff" metalness={0.9} roughness={0.15} /></mesh>
+      <mesh position={[0, 0.41, 0.95]} castShadow receiveShadow><boxGeometry args={[w - 0.16, 0.82, 0.6]} /><meshPhysicalMaterial color="#eef1ff" metalness={0.25} roughness={0.2} clearcoat={1} /></mesh>
+      <mesh position={[0, 0.845, 0.92]} castShadow><boxGeometry args={[w - 0.1, 0.05, 0.8]} /><meshPhysicalMaterial color="#cfdcff" metalness={0.1} roughness={0.05} transmission={0.6} thickness={0.2} transparent opacity={0.85} /></mesh>
       <mesh position={[0, 0.815, 1.325]}><boxGeometry args={[w - 0.1, 0.02, 0.02]} /><meshBasicMaterial ref={edge} color={color} toneMapped={false} transparent /></mesh>
-      <mesh position={[0, 0.43, 1.256]}><planeGeometry args={[Math.min(1.9, w * 0.62), Math.min(1.9, w * 0.62) * 0.3125]} /><meshBasicMaterial map={front} toneMapped={false} color="#e6e2ff" /></mesh>
+      <mesh position={[0, 0.43, 1.256]}><planeGeometry args={[Math.min(1.9, w * 0.62), Math.min(1.9, w * 0.62) * 0.3125]} /><meshBasicMaterial map={front} transparent toneMapped={false} /></mesh>
       {/* 데스크 위 홀로 모니터 */}
       <mesh position={[w * 0.3, 1.1, 0.95]} rotation={[-0.15, -0.35, 0]}><planeGeometry args={[0.5, 0.32]} /><meshBasicMaterial color={color} transparent opacity={0.25} toneMapped={false} side={THREE.DoubleSide} depthWrite={false} /></mesh>
       {/* 로봇 정면 조명 */}

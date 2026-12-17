@@ -434,3 +434,51 @@ table.t tr:last-child td { border-bottom: 0; }
 }
 .sheet:has(.batch) { max-width: 800px; width: min(800px, 100%); }
 .field .opt { font-weight: 500; font-size: 12px; opacity: .6; margin-left: 4px; }
+
+/* =========================================================
+   밝은 유리 테마 (레퍼런스: 페리윙클 하늘의 미래 도시, 반투명 푸른 유리 패널)
+   ========================================================= */
+:root {
+  --bg: #3c48a8;
+  --glass: rgba(98, 116, 226, .34);
+  --glass-strong: rgba(58, 70, 168, .78);
+  --stroke: rgba(255, 255, 255, .32);
+  --stroke-2: rgba(255, 255, 255, .5);
+  --ink: #ffffff;
+  --ink-2: #e6eaff;
+  --muted: #c3cbf5;
+  --accent: #8fb0ff;
+  --glow: 0 0 0 1px rgba(255, 255, 255, .18) inset, 0 10px 40px rgba(40, 50, 140, .35);
+  --dep: #9ff1ff;   /* 입금: 푸른 유리 위에서도 읽히게 밝게 */
+  --rob: #ffb1c6;   /* 털림 */
+}
+.tag, .hud-credits, .hud-btn, .hint, .panel, .dialogue {
+  background: var(--glass); border-color: var(--stroke); box-shadow: var(--glow);
+  backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+.panel, .dialogue { background: var(--glass-strong); }
+.hud { background: linear-gradient(rgba(60, 72, 170, .35), transparent); }
+.sheet-backdrop { background: rgba(30, 38, 110, .35); }
+.sheet { background: rgba(54, 66, 160, .86); border-color: var(--stroke-2);
+  backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%); box-shadow: 0 -20px 60px rgba(30, 40, 120, .45); }
+.sheet .grabber { background: rgba(255, 255, 255, .45); }
+.input, .segment, .mode-toggle, .chip, .ocr-btn { background: rgba(255, 255, 255, .12); border-color: var(--stroke); }
+.input:focus { background: rgba(255, 255, 255, .2); border-color: #fff; }
+.input::placeholder { color: rgba(230, 235, 255, .6); }
+.input.select option, .pf-hits { background: #3a46a6; color: #fff; }
+.chip:hover { background: rgba(255, 255, 255, .22); }
+.segment button.on, .chip.on, .mode-toggle button.on { background: #fff; color: #3b4fd8; }
+/* 시작하기 버튼처럼 빛나는 파란 알약 */
+.g-btn.primary, .sheet .btn:not(.red):not(.bill) {
+  background: linear-gradient(180deg, #8aa6ff, #5a78f0); color: #fff; border: 1px solid rgba(255, 255, 255, .7);
+  box-shadow: 0 0 24px rgba(130, 160, 255, .65), 0 0 0 4px rgba(150, 175, 255, .18);
+}
+.g-btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #9cb4ff, #6684f4); }
+.g-btn.ghost { background: rgba(255, 255, 255, .14); border-color: var(--stroke); color: #fff; }
+.g-btn.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .22); }
+.auth { background: rgba(70, 84, 190, .6); border-color: var(--stroke-2); box-shadow: var(--glow); }
+body:has(.topbar) { background: radial-gradient(ellipse at 50% -10%, #8a9cf5 0%, #5563cc 40%, #343e9c 100%) fixed; }
+.topbar { background: rgba(70, 84, 190, .55); }
+.card, .stat, .pf-summary > div, .pf-list li { background: rgba(255, 255, 255, .1); border-color: var(--stroke); }
+.catbars .track { background: rgba(255, 255, 255, .18); }
+.scene-loading { background: radial-gradient(ellipse at 50% 30%, #9fb0ff, #4a58c0); }
