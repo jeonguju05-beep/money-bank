@@ -27,11 +27,13 @@ export interface TxOut {
 }
 export interface TxIn {
   amount: number; category: string; item: string; occurred_on: string | null
+  /** 실제 통장(은행), 선택 안 하면 빈 값 */
+  account?: string
   /** 여러 건 한꺼번에: 있으면 /batch 로 보내고, 위 값들은 합계·요약 */
   items?: TxIn[]
 }
 export interface HistoryRow {
-  id: number; occurred_on: string; counter_key: CounterKey; counter_name: string; kind: Kind; category: string; item: string; amount: number
+  id: number; occurred_on: string; counter_key: CounterKey; counter_name: string; kind: Kind; category: string; item: string; amount: number; account?: string
 }
 export interface History {
   month: string; label: string; prev: string; next: string | null; totals: Totals

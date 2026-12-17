@@ -31,6 +31,7 @@ class Tx:
     item: str
     occurred_on: date
     created_at: datetime | None = None
+    account: str = ""  # 실제 통장(은행)
 
     @property
     def signed(self) -> int:

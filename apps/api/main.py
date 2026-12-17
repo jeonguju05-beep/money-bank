@@ -138,7 +138,7 @@ def _transact(key: str, kind: str, items: list[TxIn], request: Request, store: S
     opening = store.get_opening()
     before = ledger.interior(ledger.total_balance(store.list_txs(), opening))
     today = date.today()
-    rows = [(it.amount, it.category, it.item, it.occurred_on or today) for it in items]
+    rows = [(it.amount, it.category, it.item, it.occurred_on or today, it.account) for it in items]
     saved = store.insert_txs(key, kind, rows) if len(rows) > 1 else [store.insert_tx(key, kind, *rows[0])]
     txs = store.list_txs()
     bal = ledger.balances(txs, opening)[key]
@@ -252,7 +252,7 @@ def history(month: str | None = None, store: Store = Depends(get_store)) -> dict
             {
                 "id": t.id, "occurred_on": t.occurred_on.isoformat(), "counter_key": t.counter_key,
                 "counter_name": COUNTER_BY_KEY[t.counter_key].name, "kind": t.kind,
-                "category": t.category, "item": t.item, "amount": t.amount,
+                "category": t.category, "item": t.item, "amount": t.amount, "account": t.account,
             }
             for t in ledger.month_entries(txs, m)
         ],

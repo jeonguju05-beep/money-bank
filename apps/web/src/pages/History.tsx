@@ -78,7 +78,7 @@ export default function History() {
               return (
                 <div className="tx" key={r.id}>
                   <div className={`ic ${dep ? 'dep' : 'rob'}`}><Icon size={18} /></div>
-                  <div className="body"><b>{r.item || r.category}</b><span>{r.counter_name} · {r.category}</span></div>
+                  <div className="body"><b>{r.item || r.category}</b><span>{r.counter_name} · {r.category}{r.account ? ` · ${r.account}` : ''}</span></div>
                   <div className={`amt num ${dep ? 'plus' : 'minus'}`}>{signedWon(dep ? r.amount : -r.amount)}</div>
                   <button className="icon-btn del" aria-label="기록 지우기" onClick={() => void remove(r)}><Trash2 size={16} /></button>
                 </div>

@@ -27,6 +27,7 @@ class TxIn(BaseModel):
     category: str = "기타"
     item: Annotated[str, StringConstraints(strip_whitespace=True, max_length=ITEM_MAX)] = ""
     occurred_on: date | None = None
+    account: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)] = ""  # 통장(은행)
 
 
 class BatchIn(BaseModel):

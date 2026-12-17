@@ -18,7 +18,18 @@ interface Props {
 
 const QUICK = [10_000, 50_000, 100_000, 1_000_000]
 
-type Row = { id: number; item: string; amount: string; category: string; date: string }
+type Row = { id: number; item: string; amount: string; category: string; date: string; account: string }
+
+const BANKS = ['KB국민', '신한', '우리', '하나', 'NH농협', 'IBK기업', '카카오뱅크', '토스뱅크', '케이뱅크', 'SC제일', 'iM뱅크', '부산', '경남', '광주', '전북', '제주', '새마을금고', '신협', '우체국', '수협', '증권사 계좌', '현금', '기타']
+
+function BankSelect({ value, onChange, id, label }: { value: string; onChange: (v: string) => void; id?: string; label?: string }) {
+  return (
+    <select id={id} aria-label={label} className={`input select ${value ? 'on' : ''}`} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">통장 선택 안 함</option>
+      {BANKS.map((b) => <option key={b}>{b}</option>)}
+    </select>
+  )
+}
 let rid = 0
 
 /** "점심 김밥 9,000" 같은 줄을 항목·금액으로 */
@@ -56,8 +67,11 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [ocr, setOcr] = useState<{ state: 'busy' | 'ok' | 'err'; text: string } | null>(null)
+  const acctKey = `money:account:${counter.key}`
+  const [account, setAccountState] = useState(() => localStorage.getItem(acctKey) ?? '')
+  const setAccount = (v: string) => { setAccountState(v); localStorage.setItem(acctKey, v) }
   const [multi, setMulti] = useState(false)
-  const newRow = (k: Kind = kind): Row => ({ id: ++rid, item: '', amount: '', category: categories[k][0], date: today })
+  const newRow = (k: Kind = kind): Row => ({ id: ++rid, item: '', amount: '', category: categories[k][0], date: today, account })
   const [rows, setRows] = useState<Row[]>(() => [newRow(initialKind), newRow(initialKind), newRow(initialKind)])
   const [paste, setPaste] = useState('')
   const filled = rows.filter((r) => Number(r.amount) > 0)
@@ -107,7 +121,7 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
     setError('')
     try {
       if (multi) {
-        const items = filled.map((r) => ({ amount: Number(r.amount), category: r.category, item: r.item.trim(), occurred_on: r.date || null }))
+        const items = filled.map((r) => ({ amount: Number(r.amount), category: r.category, item: r.item.trim(), occurred_on: r.date || null, account: r.account }))
         const first = items[0]
         await onSubmit(kind, {
           amount: value,
@@ -116,7 +130,7 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
           occurred_on: first.occurred_on,
           items,
         })
-      } else await onSubmit(kind, { amount: value, category, item, occurred_on: date || null })
+      } else await onSubmit(kind, { amount: value, category, item, occurred_on: date || null, account })
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -139,7 +153,7 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
 
         {multi ? (
           <div className="batch">
-            <div className="batch-head"><span>항목</span><span>금액</span><span>분류</span><span>날짜</span><span /></div>
+            <div className="batch-head"><span>항목</span><span>금액</span><span>분류</span><span>통장</span><span>날짜</span><span /></div>
             {rows.map((r, i) => (
               <div className="batch-row" key={r.id}>
                 <input className="input" placeholder={robbing ? ['점심 김밥', '커피', '택시'][i % 3] : '월급'} maxLength={50} value={r.item} aria-label={`${i + 1}번 항목`}
@@ -156,6 +170,7 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
                     </>
                   ) : categories.deposit.map((c) => <option key={c}>{c}</option>)}
                 </select>
+                <BankSelect value={r.account} label={`${i + 1}번 통장`} onChange={(v) => { setRow(r.id, { account: v }); if (v) setAccount(v) }} />
                 <input className="input" type="date" value={r.date} aria-label={`${i + 1}번 날짜`} onChange={(e) => setRow(r.id, { date: e.target.value })} />
                 <button type="button" className="icon-btn" aria-label={`${i + 1}번 줄 지우기`} onClick={() => setRows((v) => (v.length > 1 ? v.filter((x) => x.id !== r.id) : [newRow()]))}><X size={16} /></button>
               </div>
@@ -217,6 +232,10 @@ export default function TxSheet({ counter, initialKind, categories, fixed = [], 
               </select>
             </>
           )}
+        </div>
+        <div className="field">
+          <label htmlFor="account">{robbing ? '빠져나간 통장' : '들어온 통장'} <span className="opt">은행 · 선택</span></label>
+          <BankSelect id="account" value={account} onChange={setAccount} />
         </div>
         <div className="field">
           <label htmlFor="date">날짜</label>

@@ -157,3 +157,15 @@ def test_batch_of_fixed_costs_is_a_bill_and_validates_all(client, store):
     assert bad.status_code == 422
     assert len(store.txs) == 2  # 잘못된 묶음은 하나도 기록되지 않는다
     assert client.post("/api/counters/savings/robbery/batch", json={"items": []}).status_code == 422
+
+
+def test_deposit_records_which_bank_account(client, store):
+    store.setup("지니", {"savings": 0})
+    client.post("/api/counters/savings/deposit", json={"amount": 1_200_000, "category": "정부지원금", "item": "근로장려금", "account": "카카오뱅크", "occurred_on": "2026-12-10"})
+    client.post("/api/counters/savings/deposit/batch", json={"items": [
+        {"amount": 3_000_000, "category": "월급", "account": "KB국민", "occurred_on": "2026-12-10"},
+        {"amount": 50_000, "category": "용돈", "occurred_on": "2026-12-10"},
+    ]})
+    rows = client.get("/api/history", params={"month": "2026-12"}).json()["rows"]
+    assert sorted(x["account"] for x in rows) == ["", "KB국민", "카카오뱅크"]
+    assert client.post("/api/counters/savings/deposit", json={"amount": 1, "account": "가" * 21}).status_code == 422

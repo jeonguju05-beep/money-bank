@@ -26,9 +26,9 @@ class Store(Protocol):
     def get_opening(self) -> dict[str, int]: ...
     def setup(self, name: str, opening: dict[str, int]) -> None: ...
     def list_txs(self) -> list[Tx]: ...
-    def insert_tx(self, counter_key: str, kind: str, amount: int, category: str, item: str, occurred_on: date) -> Tx: ...
+    def insert_tx(self, counter_key: str, kind: str, amount: int, category: str, item: str, occurred_on: date, account: str = "") -> Tx: ...
     def delete_tx(self, tx_id: int) -> bool: ...
-    def insert_txs(self, counter_key: str, kind: str, rows: list[tuple[int, str, str, date]]) -> list[Tx]: ...
+    def insert_txs(self, counter_key: str, kind: str, rows: list[tuple[int, str, str, date, str]]) -> list[Tx]: ...
     def list_holdings(self) -> list[Holding]: ...
     def add_holding(self, code: str, name: str, nation: str, quantity: float, avg_price: float) -> Holding: ...
     def delete_holding(self, holding_id: int) -> bool: ...
@@ -49,6 +49,7 @@ def _tx(row: dict) -> Tx:
         item=row.get("item") or "",
         occurred_on=date.fromisoformat(row["occurred_on"]),
         created_at=datetime.fromisoformat(created) if created else None,
+        account=row.get("account") or "",
     )
 
 
@@ -120,7 +121,7 @@ class SupabaseStore:
                     break
         return [_tx(row) for row in rows]
 
-    def insert_tx(self, counter_key, kind, amount, category, item, occurred_on) -> Tx:
+    def insert_tx(self, counter_key, kind, amount, category, item, occurred_on, account="") -> Tx:
         with self._client() as c:
             r = c.post(
                 "/transactions",
@@ -132,6 +133,7 @@ class SupabaseStore:
                     "category": category,
                     "item": item,
                     "occurred_on": occurred_on.isoformat(),
+                    "account": account,
                 },
             )
             r.raise_for_status()
@@ -140,8 +142,8 @@ class SupabaseStore:
     def insert_txs(self, counter_key, kind, rows) -> list[Tx]:
         """여러 건을 한 번의 요청으로 넣는다 (전부 들어가거나 전부 실패)"""
         body = [
-            {"counter_key": counter_key, "kind": kind, "amount": a, "category": c, "item": i, "occurred_on": d.isoformat()}
-            for a, c, i, d in rows
+            {"counter_key": counter_key, "kind": kind, "amount": a, "category": c, "item": i, "occurred_on": d.isoformat(), "account": acc}
+            for a, c, i, d, acc in rows
         ]
         with self._client() as c:
             r = c.post("/transactions", headers={"Prefer": "return=representation"}, json=body)
@@ -202,13 +204,13 @@ class MemoryStore:
     def list_txs(self) -> list[Tx]:
         return list(self.txs)
 
-    def insert_tx(self, counter_key, kind, amount, category, item, occurred_on) -> Tx:
-        tx = Tx(next(self._ids), counter_key, kind, amount, category, item, occurred_on, datetime.now())
+    def insert_tx(self, counter_key, kind, amount, category, item, occurred_on, account="") -> Tx:
+        tx = Tx(next(self._ids), counter_key, kind, amount, category, item, occurred_on, datetime.now(), account)
         self.txs.append(tx)
         return tx
 
     def insert_txs(self, counter_key, kind, rows) -> list[Tx]:
-        return [self.insert_tx(counter_key, kind, a, c, i, d) for a, c, i, d in rows]
+        return [self.insert_tx(counter_key, kind, *r) for r in rows]
 
     def delete_tx(self, tx_id: int) -> bool:
         before = len(self.txs)
