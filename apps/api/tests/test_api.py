@@ -129,3 +129,31 @@ def test_market_parsers():
     from bank.market import parse_quotes
     q = parse_quotes({"datas": [{"itemCode": "005930", "closePrice": "173,900", "fluctuationsRatio": "-1.28"}]}, "itemCode")
     assert q["005930"].price == 173_900 and q["005930"].change_pct == -1.28
+
+
+def test_batch_records_each_item_and_robs_once(client, store):
+    store.setup("지니", {"savings": 100_000})
+    r = client.post("/api/counters/savings/robbery/batch", json={"items": [
+        {"amount": 9_000, "category": "식비", "item": "점심 김밥", "occurred_on": "2026-12-15"},
+        {"amount": 4_500, "category": "카페/간식", "item": "커피"},
+        {"amount": 30_000, "category": "가스비"},
+    ]})
+    assert r.status_code == 200
+    out = r.json()
+    assert out["count"] == 3 and out["amount"] == 43_500 and out["balance"] == 56_500
+    assert out["category"] == "여러 건"
+    assert any("점심 김밥 외 2건" in l["text"] for l in out["lines"])
+    rows = client.get("/api/history", params={"month": "2026-12"}).json()["rows"]
+    assert sorted(x["amount"] for x in rows) == [4_500, 9_000, 30_000]
+
+
+def test_batch_of_fixed_costs_is_a_bill_and_validates_all(client, store):
+    store.setup("지니", {"savings": 2_000_000})
+    out = client.post("/api/counters/savings/robbery/batch", json={"items": [
+        {"amount": 500_000, "category": "월세"}, {"amount": 40_000, "category": "전기비"},
+    ]}).json()
+    assert out["category"] == "월세" and not any("엎드려" in l["text"] for l in out["lines"])
+    bad = client.post("/api/counters/savings/robbery/batch", json={"items": [{"amount": 1000, "category": "식비"}, {"amount": 1000, "category": "없는분류"}]})
+    assert bad.status_code == 422
+    assert len(store.txs) == 2  # 잘못된 묶음은 하나도 기록되지 않는다
+    assert client.post("/api/counters/savings/robbery/batch", json={"items": []}).status_code == 422

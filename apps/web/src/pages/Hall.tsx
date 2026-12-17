@@ -260,7 +260,9 @@ export default function Hall() {
   }
 
   const record = useCallback(async (k: CounterKey, kind: Kind, payload: TxIn): Promise<TxOut> => {
-    const out = await post<TxOut>(`/counters/${k}/${kind}`, payload)
+    const out = payload.items
+      ? await post<TxOut>(`/counters/${k}/${kind}/batch`, { items: payload.items })
+      : await post<TxOut>(`/counters/${k}/${kind}`, payload)
     setBank({
       ...bank!,
       counters: bank!.counters.map((c) => (c.key === k ? { ...c, balance: out.balance } : c)),

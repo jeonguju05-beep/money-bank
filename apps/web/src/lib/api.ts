@@ -23,8 +23,13 @@ export interface Bank {
 export interface TxOut {
   id: number; kind: Kind; counter_key: CounterKey; amount: number; category: string; occurred_on: string
   balance: number; month_deposited: number; month_robbed: number; interior: Interior; total_balance: number; lines: Line[]
+  count?: number
 }
-export interface TxIn { amount: number; category: string; item: string; occurred_on: string | null }
+export interface TxIn {
+  amount: number; category: string; item: string; occurred_on: string | null
+  /** 여러 건 한꺼번에: 있으면 /batch 로 보내고, 위 값들은 합계·요약 */
+  items?: TxIn[]
+}
 export interface HistoryRow {
   id: number; occurred_on: string; counter_key: CounterKey; counter_name: string; kind: Kind; category: string; item: string; amount: number
 }

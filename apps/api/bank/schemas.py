@@ -29,6 +29,11 @@ class TxIn(BaseModel):
     occurred_on: date | None = None
 
 
+class BatchIn(BaseModel):
+    """여러 건을 한꺼번에: 털기 한 번으로 묶어서 기록한다"""
+    items: list[TxIn] = Field(min_length=1, max_length=30)
+
+
 class HoldingIn(BaseModel):
     code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20, pattern=r"^[A-Za-z0-9.\-]+$")]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
@@ -55,3 +60,4 @@ class TxOut(BaseModel):
     interior: str
     total_balance: int
     lines: list[Line]
+    count: int = 1

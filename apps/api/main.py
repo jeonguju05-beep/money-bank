@@ -8,12 +8,12 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from bank import dialogue, ledger, ocr
-from bank.config import COUNTER_BY_KEY, COUNTERS, DEPOSIT_CATEGORIES, FIXED_COSTS, ROBBERY_CATEGORIES
+from bank.config import COUNTER_BY_KEY, COUNTERS, DEPOSIT_CATEGORIES, FIXED_COSTS, MAX_AMOUNT, ROBBERY_CATEGORIES
 from bank.ledger import Month
 from bank import market as mk
 from bank.market import CachedQuote, QuoteBook
 from bank.portfolio import evaluate
-from bank.schemas import HoldingIn, OwnerIn, SetupIn, TxIn, TxOut
+from bank.schemas import BatchIn, HoldingIn, OwnerIn, SetupIn, TxIn, TxOut
 from bank.store import Store, SupabaseStore
 
 
@@ -113,27 +113,51 @@ def setup(body: SetupIn, store: Store = Depends(get_store)) -> dict:
 
 @app.post("/api/counters/{key}/{kind}")
 def transact(key: str, kind: str, body: TxIn, request: Request, store: Store = Depends(get_store)) -> TxOut:
+    return _transact(key, kind, [body], request, store)
+
+
+@app.post("/api/counters/{key}/{kind}/batch")
+def transact_batch(key: str, kind: str, body: BatchIn, request: Request, store: Store = Depends(get_store)) -> TxOut:
+    """지출 여러 건을 한꺼번에: 기록은 한 건씩, 털기 장면은 합계로 한 번"""
+    return _transact(key, kind, body.items, request, store)
+
+
+def _transact(key: str, kind: str, items: list[TxIn], request: Request, store: Store) -> TxOut:
     counter = COUNTER_BY_KEY.get(key)
     if counter is None or kind not in ledger.KINDS:
         raise HTTPException(status_code=404, detail="없는 창구입니다.")
     try:
-        ledger.validate(kind, body.amount, body.category)
+        for it in items:
+            ledger.validate(kind, it.amount, it.category)
     except ledger.LedgerError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    total_amount = sum(it.amount for it in items)
+    if total_amount > MAX_AMOUNT:
+        raise HTTPException(status_code=422, detail="한 번에 기록할 수 있는 금액을 넘었어요.")
 
     opening = store.get_opening()
     before = ledger.interior(ledger.total_balance(store.list_txs(), opening))
-    tx = store.insert_tx(key, kind, body.amount, body.category, body.item, body.occurred_on or date.today())
+    today = date.today()
+    rows = [(it.amount, it.category, it.item, it.occurred_on or today) for it in items]
+    saved = store.insert_txs(key, kind, rows) if len(rows) > 1 else [store.insert_tx(key, kind, *rows[0])]
     txs = store.list_txs()
     bal = ledger.balances(txs, opening)[key]
     total = ledger.total_balance(txs, opening)
     after = ledger.interior(total)
 
+    # 대사는 합계 한 건처럼: "점심 김밥 외 2건"
+    first = saved[0]
+    all_fixed = kind == ledger.ROBBERY and all(t.category in FIXED_COSTS for t in saved)
+    same_cat = len({t.category for t in saved}) == 1
+    category = first.category if (same_cat or all_fixed) else "여러 건"
+    label = (first.item or first.category) + (f" 외 {len(saved) - 1}건" if len(saved) > 1 else "")
+    tx = ledger.Tx(first.id, key, kind, total_amount, category, label if len(saved) > 1 else first.item, first.occurred_on)
+
     market = None
     if key == "investment":
         market = _market_direction(request, store)
     owner = store.get_owner_name() or "나의"
-    if kind == ledger.ROBBERY and tx.category in FIXED_COSTS:
+    if all_fixed:
         lines = dialogue.bill_lines(counter, owner, tx, bal)
     else:
         make = dialogue.deposit_lines if kind == ledger.DEPOSIT else dialogue.robbery_lines
@@ -142,9 +166,9 @@ def transact(key: str, kind: str, body: TxIn, request: Request, store: Store = D
         lines.append(change)
     month = ledger.month_totals(txs)
     return TxOut(
-        id=tx.id, kind=kind, counter_key=key, amount=tx.amount, category=tx.category, occurred_on=tx.occurred_on,
+        id=tx.id, kind=kind, counter_key=key, amount=total_amount, category=category, occurred_on=tx.occurred_on,
         balance=bal, month_deposited=month["deposited"], month_robbed=month["robbed"],
-        interior=after, total_balance=total, lines=lines,
+        interior=after, total_balance=total, lines=lines, count=len(saved),
     )
 
 
