@@ -3,8 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { Interior } from '../lib/api'
-import { VaultDoor } from './Props'
-import { Robot, type Skin } from './Robot'
+import { Drone, VaultDoor } from './Props'
 import { ArchWall, canvasTex, City, Effects, FONT, HoloPlatform, Sky, THEME, type Theme } from './World3D'
 
 const DOOR: [number, number, number] = [0, 2.55, -5.6]
@@ -124,7 +123,6 @@ function BankFacade({ th }: { th: Theme }) {
   )
 }
 
-const GUARD: Skin = { main: '#f4f6ff', trim: '#c4cdea', dark: '#10162e', glow: '#7fb2ff', glowIntensity: 1.6, metal: 0.7 }
 
 /** 로그인·입구 화면 뒤: 미래 도시 광장에 선 은행 건물. 금고 문이 정문이고 양옆을 경비 로봇이 지킨다. */
 export default function Backdrop3D({ tier = 'mid', name = '', warp = false }: { tier?: Interior; name?: string; warp?: boolean }) {
@@ -162,9 +160,8 @@ export default function Backdrop3D({ tier = 'mid', name = '', warp = false }: { 
 
           <VaultDoor position={DOOR} open={warp} />
           <HoloSign name={name} />
-          {[-1, 1].map((sd) => (
-            <Robot key={sd} skin={GUARD} height={1.9} armor stand position={[sd * 4.1, 0, DOOR[2] + 1.6]} rotationY={-sd * 0.18} />
-          ))}
+          <Drone slot={[-3.2, 3.6, -2.5]} down={false} />
+          <Drone slot={[3.4, 4.1, -3]} down={false} delay={0.3} />
           <Effects tier={tier} />
         </Suspense>
       </Canvas>
