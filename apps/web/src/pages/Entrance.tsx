@@ -1,8 +1,8 @@
-import { BarChart3, BellRing, BookOpen, ChevronRight, Landmark, LayoutGrid, Lock, MapPin, PiggyBank, Settings2, TrendingUp, Vault } from 'lucide-react'
+import { BarChart3, BellRing, BookOpen, ChevronRight, Landmark, LayoutGrid, Lock, PiggyBank, Settings2, TrendingUp, Vault } from 'lucide-react'
 import { Suspense, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Backdrop3D } from '../App'
-import { BankMap, GlassClock, GlassPanel, levelOf } from '../components/GlassHud'
+import { GlassClock, GlassPanel, levelOf } from '../components/GlassHud'
 import { useBank } from '../bank'
 import { api, post, type Bank, type CounterKey } from '../lib/api'
 import { sleep, won, worthOf } from '../lib/format'
@@ -195,9 +195,6 @@ export default function Entrance() {
                 <Link className="gc-item" to="/report"><BarChart3 size={20} /><span>통계</span></Link>
                 <button className="gc-item" onClick={() => setSetup(true)}><Settings2 size={20} /><span>설정</span></button>
               </div>
-            </GlassPanel>
-            <GlassPanel title="BANK MAP" icon={<MapPin size={18} />}>
-              <BankMap here="plaza" color={Object.fromEntries(FIELDS.map((f) => [f.key, f.color]))} />
             </GlassPanel>
           </aside>
 

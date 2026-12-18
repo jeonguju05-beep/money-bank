@@ -72,17 +72,71 @@ function BalanceBoard({ balance, label, color, width, active }: { balance: numbe
   )
 }
 
+/** 창구 뒷벽에 흐르는 숫자 비 (흰 글자, 재질 색으로 물들임). 창구마다 따로 흐르도록 하나씩 만든다. */
+function codeRain() {
+  let seed = 1 + Math.floor(Math.random() * 1e6)
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const t = canvasTex(256, 512, (g) => {
+    g.font = 'bold 18px Consolas, "Courier New", monospace'
+    g.textAlign = 'center'
+    g.fillStyle = '#ffffff'
+    const chars = '0123456789₩$%01'
+    for (let x = 12; x < 256; x += 24) {
+      let y = rnd() * 120
+      while (y < 512) {
+        const len = 4 + Math.floor(rnd() * 9)
+        for (let k = 0; k < len && y < 512; k++, y += 20) {
+          g.globalAlpha = k === len - 1 ? 0.95 : 0.08 + (k / len) * 0.45
+          g.fillText(chars[Math.floor(rnd() * chars.length)], x, y)
+        }
+        y += 30 + rnd() * 140
+      }
+    }
+  })
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  return t
+}
+
 export function CounterDesk({ position, width, color, label, active, balance, onClick }: {
   position: V3; width: number; color: string; label: string; active?: boolean; balance?: number; onClick?: () => void
 }) {
-  const back = useMemo(() => canvasTex(256, 256, (g) => {
-    const gr = g.createRadialGradient(128, 110, 10, 128, 128, 150)
+  // 뒷벽: 어두운 디지털 화면 (격자 + 회로선 + 로봇 뒤 빛 번짐)
+  const back = useMemo(() => canvasTex(512, 512, (g) => {
+    g.fillStyle = '#070b22'
+    g.fillRect(0, 0, 512, 512)
+    g.strokeStyle = color
+    g.globalAlpha = 0.16
+    g.lineWidth = 1
+    for (let i = 0; i <= 512; i += 32) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.stroke()
+      g.beginPath(); g.moveTo(0, i); g.lineTo(512, i); g.stroke()
+    }
+    // 회로선: 격자를 따라 꺾이는 빛줄과 끝점
+    let seed = color.charCodeAt(1) * 97 + color.charCodeAt(3)
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    g.globalAlpha = 0.55
+    g.lineWidth = 2.5
+    g.fillStyle = color
+    for (let k = 0; k < 14; k++) {
+      let x = Math.floor(rnd() * 16) * 32, y = Math.floor(rnd() * 16) * 32
+      g.beginPath(); g.moveTo(x, y)
+      for (let st = 0; st < 4; st++) {
+        if (rnd() < 0.5) x += (rnd() < 0.5 ? -1 : 1) * 32 * (1 + Math.floor(rnd() * 3))
+        else y += (rnd() < 0.5 ? -1 : 1) * 32 * (1 + Math.floor(rnd() * 3))
+        g.lineTo(x, y)
+      }
+      g.stroke()
+      g.beginPath(); g.arc(x, y, 4.5, 0, Math.PI * 2); g.fill()
+    }
+    g.globalAlpha = 1
+    const gr = g.createRadialGradient(256, 220, 10, 256, 256, 300)
     gr.addColorStop(0, color + 'aa')
-    gr.addColorStop(0.55, color + '33')
+    gr.addColorStop(0.5, color + '30')
     gr.addColorStop(1, color + '00')
     g.fillStyle = gr
-    g.fillRect(0, 0, 256, 256)
+    g.fillRect(0, 0, 512, 512)
   }), [color])
+  const rain = useMemo(() => codeRain(), [])
   // 데스크 앞 유리 명판: 번호 없이 창구 이름만
   const front = useMemo(() => canvasTex(512, 160, (g) => {
     const gr = g.createLinearGradient(0, 0, 0, 160)
@@ -97,7 +151,10 @@ export function CounterDesk({ position, width, color, label, active, balance, on
     g.fillText(label, 256, 108)
   }), [color, label])
   const edge = useRef<THREE.MeshBasicMaterial>(null)
-  useFrame(({ clock }) => { if (edge.current) edge.current.opacity = active ? 0.75 + Math.sin(clock.elapsedTime * 5) * 0.25 : 0.7 })
+  useFrame(({ clock }, dt) => {
+    if (edge.current) edge.current.opacity = active ? 0.75 + Math.sin(clock.elapsedTime * 5) * 0.25 : 0.7
+    rain.offset.y += dt * 0.06
+  })
   const w = width
   return (
     <group
@@ -110,7 +167,8 @@ export function CounterDesk({ position, width, color, label, active, balance, on
       <mesh position={[0, 0.225, -0.3]} receiveShadow><boxGeometry args={[w - 0.2, 0.45, 1.3]} /><meshStandardMaterial color="#e9edff" metalness={0.3} roughness={0.3} /></mesh>
       {/* 뒤쪽 조명 패널 */}
       <mesh position={[0, 1.95, -1.05]}><planeGeometry args={[w - 0.3, 2.9]} /><meshStandardMaterial color="#262c6e" metalness={0.4} roughness={0.35} /></mesh>
-      <mesh position={[0, 1.95, -1.04]}><planeGeometry args={[w - 0.3, 2.9]} /><meshBasicMaterial map={back} transparent toneMapped={false} depthWrite={false} opacity={active ? 0.9 : 0.6} /></mesh>
+      <mesh position={[0, 1.95, -1.04]}><planeGeometry args={[w - 0.3, 2.9]} /><meshBasicMaterial map={back} transparent toneMapped={false} depthWrite={false} opacity={active ? 1 : 0.85} /></mesh>
+      <mesh position={[0, 1.95, -1.035]}><planeGeometry args={[w - 0.3, 2.9]} /><meshBasicMaterial map={rain} color={color} transparent blending={THREE.AdditiveBlending} toneMapped={false} depthWrite={false} opacity={active ? 0.5 : 0.3} /></mesh>
       {balance !== undefined && <BalanceBoard balance={balance} label={label} color={color} width={w} active={active} />}
       {/* 칸막이 기둥 */}
       {[-1, 1].map((sx) => (

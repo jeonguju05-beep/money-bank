@@ -513,23 +513,6 @@ body:has(.topbar) { background: radial-gradient(ellipse at 50% -10%, #8a9cf5 0%,
 .gc-item:hover:not(:disabled) { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .4); transform: translateY(-1px); }
 .gc-item:disabled { opacity: .5; }
 
-/* 은행 지도 */
-.bmap { display: flex; align-items: center; gap: 10px; }
-.bmap-text { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink-2); flex: none; }
-.bmap-text b { font-size: 15px; color: #fff; }
-.bmap-svg { flex: 1; min-width: 0; height: 96px; }
-.bm-floor { fill: rgba(255, 255, 255, .1); stroke: rgba(255, 255, 255, .5); stroke-width: .8; }
-.bm-floor.on { fill: rgba(160, 190, 255, .3); }
-.bm-plaza { fill: rgba(255, 255, 255, .08); stroke: rgba(255, 255, 255, .4); stroke-width: .8; }
-.bm-plaza.on { fill: rgba(160, 200, 255, .55); stroke: #fff; filter: drop-shadow(0 0 4px #9fc2ff); }
-.bm-desk path { fill: color-mix(in srgb, var(--c) 35%, #e8eeff); stroke: rgba(255, 255, 255, .7); stroke-width: .5; }
-.bm-desk .bm-side { fill: color-mix(in srgb, var(--c) 45%, #8d9de8); }
-.bm-desk .bm-side2 { fill: color-mix(in srgb, var(--c) 45%, #6d7ed6); }
-.bm-desk.on path { fill: var(--c); filter: drop-shadow(0 0 5px var(--c)); }
-.bm-vault ellipse { fill: rgba(255, 255, 255, .85); stroke: #9fc2ff; stroke-width: 1; }
-.bm-vault ellipse + ellipse { fill: #9fc2ff; }
-.bm-me { fill: #fff; filter: drop-shadow(0 0 4px #fff); animation: bm-pulse 1.4s ease-in-out infinite; }
-@keyframes bm-pulse { 50% { opacity: .4; } }
 
 /* 입구 HUD 배치 */
 .gh { position: absolute; inset: 0; z-index: 2; display: grid; gap: 16px 20px; padding: 18px 22px calc(22px + env(safe-area-inset-bottom));
@@ -566,7 +549,7 @@ body:has(.topbar) { background: radial-gradient(ellipse at 50% -10%, #8a9cf5 0%,
 .gv-total { display: flex; flex-direction: column; margin-bottom: 8px; }
 .gv-total span { font-size: 12px; color: var(--ink-2); }
 .gv-total b { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
-.gv-rows, .gn-list, .gm-rows, .gr-list { list-style: none; margin: 0; padding: 0; }
+.gv-rows, .gn-list { list-style: none; margin: 0; padding: 0; }
 .gv-rows li { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 14px; border-top: 1px solid rgba(255, 255, 255, .14); }
 .gv-rows i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .gv-rows b { margin-left: auto; font-weight: 700; }
@@ -578,32 +561,14 @@ body:has(.topbar) { background: radial-gradient(ellipse at 50% -10%, #8a9cf5 0%,
 .gn-list .t-info { color: #dfe6ff; }
 .gn-more { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin-top: 4px; font-size: 12px; color: var(--ink-2); }
 .gn-more:hover { color: #fff; }
-.gm-rows li { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; }
-.gm-rows b { font-size: 17px; font-weight: 800; }
-.gm-rows .gm-worth { display: block; margin-top: 4px; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: rgba(255, 255, 255, .1); color: var(--ink-2); }
-.gm-rows .gm-worth b { font-size: 13px; color: #ffc2d2; }
-.gr-list li { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13.5px; border-top: 1px solid rgba(255, 255, 255, .14); }
-.gr-list li:first-child { border-top: 0; }
-.gr-date { font-size: 12px; color: var(--ink-2); width: 36px; flex: none; }
-.gr-what { display: flex; flex-direction: column; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.gr-what small { font-size: 11px; color: var(--muted); }
-.gr-list b { margin-left: auto; font-weight: 700; white-space: nowrap; }
-.gr-empty { margin: 0; font-size: 13px; color: var(--ink-2); }
 
 /* 홀 로비 HUD */
 .gh-hall { position: absolute; inset: 0; z-index: 4; pointer-events: none; transition: opacity .3s; }
 .gh-hall.hide { opacity: 0; }
 .gh-hall.hide * { pointer-events: none !important; }
-.gh-hall .gh-left, .gh-hall .gh-right { position: absolute; top: 50%; width: clamp(220px, 16vw, 268px); transform: translateY(-46%); pointer-events: auto; }
-.gh-hall .gh-left { left: 20px; }
-.gh-hall .gh-right { right: 20px; }
 .gh-locate { position: absolute; top: 122px; left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap; }
 .gh-locate h1 { font-size: clamp(20px, 2.2vw, 28px); }
 
-/* 좁은 화면: 오른쪽 패널·알림은 숨기고 핵심만 */
-@media (max-width: 1280px) {
-  .gh-hall .gh-left, .gh-hall .gh-right { display: none; }
-}
 @media (max-width: 900px) {
   .gh { grid-template-columns: 1fr auto; grid-template-rows: auto auto auto 1fr auto; gap: 12px;
     grid-template-areas: 'chip tools' 'welcome welcome' 'left left' '. .' 'cta cta'; padding: 14px 14px calc(18px + env(safe-area-inset-bottom)); }
