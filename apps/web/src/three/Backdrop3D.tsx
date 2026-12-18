@@ -8,7 +8,7 @@ import { ArchWall, canvasTex, City, Effects, FONT, HoloPlatform, Sky, THEME, typ
 
 const DOOR: [number, number, number] = [0, 2.55, -5.6]
 
-/** 금고 문 앞에서 천천히 흔들리는 카메라. warp면 열린 금고 안으로 들어간다. */
+/** 금고 문 앞에서 천천히 흔들리는 카메라. warp면 열린 금고 안 블랙홀로 들어간다. */
 function Orbit({ warp }: { warp: boolean }) {
   const { camera } = useThree()
   const t = useRef(0)
@@ -111,7 +111,7 @@ function BankFacade({ th }: { th: Theme }) {
       <mesh position={[0, 10.15, Z + 0.4]} castShadow><boxGeometry args={[19, 0.32, 2.2]} /><meshPhysicalMaterial color="#ffffff" metalness={0.2} roughness={0.15} clearcoat={1} /></mesh>
       <mesh position={[0, 9.98, Z + 1.51]}><boxGeometry args={[19, 0.04, 0.03]} /><meshBasicMaterial color={th.accent2} toneMapped={false} /></mesh>
       {/* 뒤쪽 유리 본관 (층마다 흰 띠) */}
-      <group position={[0, 0, Z - 6]}>
+      <group position={[0, 0, Z - 7.5]}>
         <mesh position-y={8}><boxGeometry args={[24, 16, 10]} /><meshPhysicalMaterial color="#c9d8ff" metalness={0.3} roughness={0.08} transparent opacity={0.45} /></mesh>
         {bands.map((y) => (
           <mesh key={y} position={[0, y, 5.02]}><boxGeometry args={[24.1, 0.18, 0.06]} /><meshStandardMaterial color="#f4f6ff" metalness={0.3} roughness={0.25} /></mesh>
@@ -150,7 +150,7 @@ export default function Backdrop3D({ tier = 'mid', name = '', warp = false }: { 
               minDepthThreshold={0.4} maxDepthThreshold={1.4} color={th.floor} metalness={0.3} mirror={0.35} />
           </mesh>
           <Grid position={[0, 0.01, 0]} args={[60, 60]} cellSize={0.8} cellThickness={0.35} cellColor="#c3cdfa" sectionSize={4} sectionThickness={0.8} sectionColor="#ffffff" fadeDistance={30} fadeStrength={1.6} infiniteGrid />
-          <HoloPlatform th={th} position={[DOOR[0], 0.02, DOOR[2] + 0.6]} />
+          <HoloPlatform th={th} position={[DOOR[0], 0.02, DOOR[2] + 0.6]} beam={!warp} />
           {/* 금고 문 둘레의 흰 유리 프레임 */}
           <mesh position={[DOOR[0], DOOR[1], DOOR[2] - 0.25]}><torusGeometry args={[3.05, 0.22, 20, 96]} /><meshPhysicalMaterial color="#f5f7ff" metalness={0.3} roughness={0.12} clearcoat={1} /></mesh>
           <mesh position={[DOOR[0], DOOR[1], DOOR[2] - 0.02]}><torusGeometry args={[3.3, 0.035, 8, 128]} /><meshBasicMaterial color={th.accent2} toneMapped={false} /></mesh>

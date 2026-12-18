@@ -330,8 +330,71 @@ export function Drone({ slot, down, delay = 0, onClick }: { slot: V3; down: bool
   )
 }
 
-/** 원형 금고 문. 열리면 안쪽 통로와 금괴가 보인다. */
-export function VaultDoor({ position, open, scale = 1, ajar = 0, glowColor = '#ffcf70' }: {
+/** 금고 안쪽 깊은 곳의 블랙홀: 보라·군청빛 사건의 지평선, 빛나는 광자 고리, 빨려 들어가며 도는 강착 원반. pull이 1이면 빠르게 돌며 커진다. */
+let swirlTex: THREE.CanvasTexture | undefined
+let coreTex: THREE.CanvasTexture | undefined
+function BlackHole({ position, pull }: { position: V3; pull: boolean }) {
+  swirlTex ??= canvasTex(512, 512, (g) => {
+    const bg = g.createRadialGradient(256, 256, 0, 256, 256, 256)
+    bg.addColorStop(0, '#2a1470')
+    bg.addColorStop(0.45, '#1a2a8c')
+    bg.addColorStop(0.75, '#3a1a7a')
+    bg.addColorStop(1, '#0e1650')
+    g.fillStyle = bg
+    g.fillRect(0, 0, 512, 512)
+    g.translate(256, 256)
+    // 바깥에서 안으로 감겨 드는 나선 팔
+    for (let arm = 0; arm < 5; arm++) {
+      for (let k = 0; k < 260; k++) {
+        const t = k / 260
+        const r = 250 * (1 - t) + 50 * t
+        const a = arm * ((Math.PI * 2) / 5) + t * Math.PI * 3.2
+        const w = 3 + (1 - t) * 12
+        const light = 55 + t * 35
+        g.fillStyle = `hsla(${225 + t * 40}, 100%, ${light}%, ${0.12 + t * 0.45})`
+        g.beginPath(); g.arc(Math.cos(a) * r, Math.sin(a) * r, w, 0, Math.PI * 2); g.fill()
+      }
+    }
+    // 지평선 바로 바깥의 밝은 띠
+    const gr = g.createRadialGradient(0, 0, 40, 0, 0, 140)
+    gr.addColorStop(0, 'rgba(255,255,255,0)')
+    gr.addColorStop(0.28, 'rgba(220,232,255,0.95)')
+    gr.addColorStop(0.5, 'rgba(140,120,255,0.45)')
+    gr.addColorStop(1, 'rgba(60,40,160,0)')
+    g.fillStyle = gr
+    g.beginPath(); g.arc(0, 0, 140, 0, Math.PI * 2); g.fill()
+  })
+  coreTex ??= canvasTex(256, 256, (g) => {
+    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128)
+    gr.addColorStop(0, '#05061c')
+    gr.addColorStop(0.55, '#141a5c')
+    gr.addColorStop(0.85, '#3a1d82')
+    gr.addColorStop(1, '#5a2aa8')
+    g.fillStyle = gr
+    g.fillRect(0, 0, 256, 256)
+  })
+  const disc = useRef<THREE.Mesh>(null)
+  const core = useRef<THREE.Group>(null)
+  const speed = useRef(0.6)
+  useFrame((_, dt) => {
+    speed.current = THREE.MathUtils.damp(speed.current, pull ? 7 : 0.6, 1.5, dt)
+    if (disc.current) disc.current.rotation.z += dt * speed.current
+    if (core.current) core.current.scale.setScalar(THREE.MathUtils.damp(core.current.scale.x, pull ? 3.2 : 1, 1.1, dt))
+  })
+  return (
+    <group position={position}>
+      <mesh ref={disc}><circleGeometry args={[1.94, 64]} /><meshBasicMaterial map={swirlTex} fog={false} /></mesh>
+      <group ref={core} position-z={0.02}>
+        <mesh><circleGeometry args={[0.55, 48]} /><meshBasicMaterial map={coreTex} fog={false} /></mesh>
+        <mesh position-z={0.005}><ringGeometry args={[0.55, 0.6, 64]} /><meshBasicMaterial color="#dfe6ff" fog={false} /></mesh>
+        <mesh position-z={0.004}><ringGeometry args={[0.6, 0.78, 64]} /><meshBasicMaterial color="#9a8cff" transparent opacity={0.45} fog={false} /></mesh>
+      </group>
+    </group>
+  )
+}
+
+/** 원형 금고 문. 열리면 안쪽 통로 끝의 블랙홀이 보인다. */
+export function VaultDoor({ position, open, scale = 1, ajar = 0, glowColor = '#8f7bff' }: {
   position: V3; open: boolean; scale?: number
   /** 닫혀 있을 때도 살짝 열어 둘 각도(라디안). 틈으로 빛이 새어 나온다. */
   ajar?: number
@@ -343,7 +406,7 @@ export function VaultDoor({ position, open, scale = 1, ajar = 0, glowColor = '#f
   useFrame((_, dt) => {
     if (wheel.current) wheel.current.rotation.z += dt * (open ? 5 : 0.12)
     if (door.current) door.current.rotation.y = THREE.MathUtils.damp(door.current.rotation.y, open ? -1.95 : -ajar, 2.2, dt)
-    if (glow.current) glow.current.intensity = THREE.MathUtils.damp(glow.current.intensity, open ? 40 : ajar ? 18 : 3, 2, dt)
+    if (glow.current) glow.current.intensity = THREE.MathUtils.damp(glow.current.intensity, open ? 10 : ajar ? 18 : 3, 2, dt)
   })
   const steel = <meshStandardMaterial color="#dfe4f5" metalness={0.7} roughness={0.18} />
   return (
@@ -355,13 +418,12 @@ export function VaultDoor({ position, open, scale = 1, ajar = 0, glowColor = '#f
           <sphereGeometry args={[0.07, 12, 12]} /><meshStandardMaterial color="#9fc2ff" metalness={1} roughness={0.2} />
         </mesh>
       ))}
-      {/* 안쪽 통로 + 금괴 */}
+      {/* 안쪽 통로 + 블랙홀 */}
       <mesh position-z={-1.1} rotation-x={Math.PI / 2}>
         <cylinderGeometry args={[1.95, 1.95, 1.9, 48, 1, true]} />
-        <meshStandardMaterial color="#5d6bb8" metalness={0.8} roughness={0.3} side={THREE.BackSide} />
+        <meshStandardMaterial color="#1c2150" metalness={0.8} roughness={0.3} side={THREE.BackSide} />
       </mesh>
-      <mesh position-z={-2.04}><circleGeometry args={[1.96, 48]} /><meshStandardMaterial color="#3e4a98" metalness={0.8} roughness={0.4} /></mesh>
-      <GoldStack position={[0, -1.35, -1.6]} />
+      <BlackHole position={[0, 0, -2.04]} pull={open} />
       <pointLight ref={glow} position={[0, 0.4, -0.9]} color={glowColor} intensity={3} distance={9} />
       {/* 문 (왼쪽 경첩) */}
       <group ref={door} position={[-1.95, 0, 0]}>
@@ -392,22 +454,6 @@ export function VaultDoor({ position, open, scale = 1, ajar = 0, glowColor = '#f
           ))}
         </group>
       </group>
-    </group>
-  )
-}
-
-/** 금괴 더미 */
-function GoldStack({ position }: { position: V3 }) {
-  const bars: V3[] = []
-  for (let row = 0; row < 4; row++) for (let i = 0; i < 6 - row; i++) bars.push([(i - (5 - row) / 2) * 0.46, row * 0.17, (row % 2) * 0.05])
-  return (
-    <group position={position}>
-      {bars.map((p, i) => (
-        <mesh key={i} position={p} castShadow>
-          <boxGeometry args={[0.4, 0.15, 0.7]} />
-          <meshStandardMaterial color="#ffc24a" metalness={1} roughness={0.22} emissive="#7a4a00" emissiveIntensity={0.35} />
-        </mesh>
-      ))}
     </group>
   )
 }

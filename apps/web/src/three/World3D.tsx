@@ -144,12 +144,12 @@ export function City({ th }: { th: Theme }) {
   )
 }
 
-/** 디지털 공간 색: 절전 모드는 붉은 경고빛, 평소엔 푸른 코드빛 */
-interface Digi { top: string; mid: string; horizon: string; floor: string; line: string; code: string; head: string }
+/** 디지털 공간 색: 평소엔 밝은 하늘색 하늘에 푸른 코드, 절전 모드는 어두운 붉은 경고빛 */
+interface Digi { top: string; mid: string; horizon: string; fog: string; floor: string; line: string; code: string; head: string; bright: boolean }
 const DIGI: Record<Interior, Digi> = {
-  high: { top: '#01030c', mid: '#061336', horizon: '#1d5fd6', floor: '#030818', line: '#2f8cff', code: '#4fd2ff', head: '#e8fbff' },
-  mid: { top: '#01030c', mid: '#06102c', horizon: '#1a4fb4', floor: '#030716', line: '#2a78e6', code: '#46bfff', head: '#dff6ff' },
-  low: { top: '#060109', mid: '#1a0620', horizon: '#8a1a4a', floor: '#08030c', line: '#ff3d7a', code: '#ff6f9a', head: '#ffe3ec' },
+  high: { top: '#5b6fe0', mid: '#97a8f5', horizon: '#eef1ff', fog: '#c9d2ff', floor: '#c4cefa', line: '#8aa6ff', code: '#3d5fe6', head: '#ffffff', bright: true },
+  mid: { top: '#4a5bc8', mid: '#8494e6', horizon: '#dde3ff', fog: '#b8c2f5', floor: '#b6c1f2', line: '#7d98f5', code: '#3553d4', head: '#ffffff', bright: true },
+  low: { top: '#060109', mid: '#1a0620', horizon: '#8a1a4a', fog: '#1a0620', floor: '#08030c', line: '#ff3d7a', code: '#ff6f9a', head: '#ffe3ec', bright: false },
 }
 
 /** 흘러내리는 숫자 기둥 텍스처 (0·1·₩·$ 등) */
@@ -185,13 +185,13 @@ function codeTexture(seed: number, d: Digi) {
 function panelTexture(seed: number, d: Digi) {
   const r = rng(seed)
   return canvasTex(512, 300, (g) => {
-    g.fillStyle = 'rgba(10,30,80,0.35)'
+    g.fillStyle = d.bright ? 'rgba(255,255,255,0.35)' : 'rgba(10,30,80,0.35)'
     g.fillRect(0, 0, 512, 300)
     g.strokeStyle = d.line
     g.globalAlpha = 0.9
     g.lineWidth = 3
     g.strokeRect(4, 4, 504, 292)
-    g.fillStyle = d.head
+    g.fillStyle = d.bright ? '#2a3fb8' : d.head
     g.font = `bold 34px ${FONT}`
     g.fillText(`₩ ${Math.floor(r() * 9000 + 1000).toLocaleString()},${String(Math.floor(r() * 1000)).padStart(3, '0')}`, 28, 60)
     g.font = `600 22px ${FONT}`
@@ -225,10 +225,10 @@ function DigitalSpace({ tier }: { tier: Interior }) {
   const sky = useMemo(() => canvasTex(16, 512, (g) => {
     const gr = g.createLinearGradient(0, 0, 0, 512)
     gr.addColorStop(0, d.top)
-    gr.addColorStop(0.36, d.mid)
+    gr.addColorStop(d.bright ? 0.4 : 0.36, d.mid)
     gr.addColorStop(0.5, d.horizon)
-    gr.addColorStop(0.53, d.mid)
-    gr.addColorStop(1, d.top)
+    gr.addColorStop(0.53, d.bright ? d.horizon : d.mid)
+    gr.addColorStop(1, d.bright ? d.mid : d.top)
     g.fillStyle = gr
     g.fillRect(0, 0, 16, 512)
   }), [d])
@@ -275,7 +275,7 @@ function DigitalSpace({ tier }: { tier: Interior }) {
       {streams.map((s, i) => (
         <mesh key={i} position={[s.x, s.h / 2 - 1, s.z]} rotation-y={Math.atan2(-s.x, -(s.z + 20))}>
           <planeGeometry args={[s.w, s.h]} />
-          <meshBasicMaterial map={codes[s.tex]} transparent opacity={s.op} blending={THREE.AdditiveBlending} depthWrite={false} fog={false} side={THREE.DoubleSide} toneMapped={false} />
+          <meshBasicMaterial map={codes[s.tex]} transparent opacity={s.op} blending={d.bright ? THREE.NormalBlending : THREE.AdditiveBlending} depthWrite={false} fog={false} side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
       ))}
       {/* 떠 있는 데이터 패널 */}
@@ -351,7 +351,7 @@ export function HaloArches({ th }: { th: Theme }) {
 }
 
 /** 창구 뒤쪽 바닥의 원형 홀로 플랫폼 */
-export function HoloPlatform({ th, position = [0, 0.02, -14] }: { th: Theme; position?: [number, number, number] }) {
+export function HoloPlatform({ th, position = [0, 0.02, -14], beam = true }: { th: Theme; position?: [number, number, number]; beam?: boolean }) {
   const disc = useRef<THREE.Group>(null)
   useFrame(({ clock }) => { if (disc.current) disc.current.rotation.y = clock.elapsedTime * 0.15 })
   const tex = useMemo(() => canvasTex(512, 512, (g) => {
@@ -373,7 +373,7 @@ export function HoloPlatform({ th, position = [0, 0.02, -14] }: { th: Theme; pos
         ))}
       </group>
       {/* 빛 기둥 */}
-      <mesh position-y={3}><cylinderGeometry args={[2.6, 3.2, 6, 48, 1, true]} /><meshBasicMaterial color="#cfe0ff" transparent opacity={0.12 * th.glow} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} /></mesh>
+      <mesh position-y={3} visible={beam}><cylinderGeometry args={[2.6, 3.2, 6, 48, 1, true]} /><meshBasicMaterial color="#cfe0ff" transparent opacity={0.12 * th.glow} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} /></mesh>
     </group>
   )
 }
@@ -600,7 +600,7 @@ export function World3D({ tier, name = '', exitOpen = false }: { tier: Interior;
   return (
     <>
       <color attach="background" args={[DIGI[tier].top]} />
-      <fog attach="fog" args={[DIGI[tier].mid, 30, 150]} />
+      <fog attach="fog" args={[DIGI[tier].fog, 40, 210]} />
       <ambientLight intensity={0.55 * th.light} color="#e6ebff" />
       <hemisphereLight args={[th.skyMid, th.floor, 0.9 * th.light]} />
       <directionalLight position={[6, 14, 10]} intensity={1.6 * th.light} color="#fff8ee" castShadow shadow-mapSize={[1024, 1024]} />
